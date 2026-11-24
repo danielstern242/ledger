@@ -1,0 +1,672 @@
+// server/index.js
+import express from "express";
+import YahooFinance from "yahoo-finance2";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const yahooFinance = new YahooFinance();
+const app = express();
+const PORT = Number(process.env.PORT) || 3001;
+app.use(express.json({ limit: "1mb" }));
+
+// ─── In-memory TTL cache ──────────────────────────────────────────────────────
+const cache = new Map(); // key -> { data, expiresAt }
+async function cached(key, ttlMs, fetcher) {
+  const now = Date.now();
+  const hit = cache.get(key);
+  if (hit && hit.expiresAt > now) return hit.data;
+  const data = await fetcher();
+  cache.set(key, { data, expiresAt: now + ttlMs });
+  return data;
+}
+
+// ─── Existing endpoints ───────────────────────────────────────────────────────
+app.get("/api/quote", async (req, res) => {
+  try {
+    const symbols = (req.query.symbols || "").split(",").map((s) => s.trim()).filter(Boolean);
+    if (symbols.length === 0) return res.json({});
+    const results = await yahooFinance.quote(symbols);
+    const arr = Array.isArray(results) ? results : [results];
+    const out = {};
+    for (const q of arr) {
+      if (!q?.symbol) continue;
+      out[q.symbol] = {
+        price: q.regularMarketPrice,
+        dayChange: q.regularMarketChange,
+        dayChangePct: q.regularMarketChangePercent,
+        name: q.longName || q.shortName || null,
+        currency: q.currency || "USD",
+        marketState: q.marketState,
+      };
+    }
+    res.json(out);
+  } catch (e) {
+    console.error("quote error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get("/api/history", async (req, res) => {
+  try {
+    const symbol = req.query.symbol;
+    const range = req.query.range || "1M";
+    if (!symbol) return res.status(400).json({ error: "symbol required" });
+    const now = new Date();
+    const day = 24 * 60 * 60 * 1000;
+    const ranges = {
+      "1D": { period1: new Date(now - 2 * day), interval: "5m" },
+      "1W": { period1: new Date(now - 7 * day), interval: "30m" },
+      "1M": { period1: new Date(now - 31 * day), interval: "1d" },
+      "3M": { period1: new Date(now - 92 * day), interval: "1d" },
+      "1Y": { period1: new Date(now - 366 * day), interval: "1d" },
+      "5Y": { period1: new Date(now - 5 * 366 * day), interval: "1wk" },
+    };
+    const { period1, interval } = ranges[range] || ranges["1M"];
+    const result = await yahooFinance.chart(symbol, { period1, interval });
+    const data = (result.quotes || [])
+      .filter((q) => q.close != null)
+      .map((q) => ({ date: q.date, open: q.open, high: q.high, low: q.low, close: q.close, volume: q.volume }));
+    res.json({ symbol, range, interval, data });
+  } catch (e) {
+    console.error("history error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ─── Portfolio value trend ────────────────────────────────────────────────────
+// Each position is split into lots: an initial lot (dated by the user's purchase
+// date, or inferred from cost basis when none is set) plus any recorded add-on
+// purchases. For every point on the time axis we sum shares * close for the lots
+// held at that point, and separate the change into "new money" (a lot entering
+// the portfolio) vs. market movement on lots already held.
+const TREND_CONFIG = {
+  "5D":  { days: 8,        interval: "15m", intraday: true, sessions: 5 },
+  "1M":  { days: 31,       interval: "60m", intraday: true },
+  "3M":  { days: 92,       interval: "1d" },
+  "6M":  { days: 183,      interval: "1d" },
+  "1Y":  { days: 366,      interval: "1d" },
+  "2Y":  { days: 732,      interval: "1d" },
+  "5Y":  { days: 5 * 366,  interval: "1d" },
+  "MAX": { days: 12 * 366, interval: "1wk" },
+};
+const DAY_MS = 24 * 60 * 60 * 1000;
+const INFER_DAYS = 5 * 366; // fixed window, so inferred dates don't change with the selected range
+const r2 = (n) => Math.round(n * 100) / 100;
+const nyDate = (t) => new Date(t).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+
+async function chartCloses(ticker, period1, interval, ttlMs) {
+  const key = `closes:${ticker}:${interval}:${nyDate(period1)}`;
+  return cached(key, ttlMs, async () => {
+    const result = await yahooFinance.chart(ticker, { period1, interval });
+    return (result.quotes || [])
+      .filter((q) => q.close != null && q.date)
+      .map((q) => { const t = new Date(q.date).getTime(); return { t, d: nyDate(t), close: q.close }; })
+      .sort((a, b) => a.t - b.t);
+  });
+}
+
+// Session whose close is nearest the average cost basis — a rough guess used
+// only when the user hasn't entered a purchase date.
+function inferPurchaseDate(daily, costBasis) {
+  if (!daily?.length || !(costBasis > 0)) return null;
+  let best = daily[0], bestDiff = Infinity;
+  for (const p of daily) {
+    const diff = Math.abs(p.close - costBasis);
+    if (diff < bestDiff) { bestDiff = diff; best = p; }
+  }
+  return best.d;
+}
+
+function buildLots(h, inferredDate) {
+  const total = Number(h.shares) || 0;
+  let adds = (Array.isArray(h.adds) ? h.adds : [])
+    .filter((a) => a && a.date && Number(a.shares) > 0)
+    .map((a) => ({ date: String(a.date).slice(0, 10), shares: Number(a.shares), cost: Number(a.cost) || 0 }));
+  const addShares = adds.reduce((s, a) => s + a.shares, 0);
+  if (addShares >= total) adds = []; // inconsistent with the position — ignore
+  const baseShares = total - adds.reduce((s, a) => s + a.shares, 0);
+  const addCost = adds.reduce((s, a) => s + a.shares * a.cost, 0);
+  const baseCost = baseShares > 0 ? Math.max(0, (total * (Number(h.costBasis) || 0) - addCost) / baseShares) : 0;
+  const baseDate = h.purchaseDate ? String(h.purchaseDate).slice(0, 10) : inferredDate;
+  return [
+    { ticker: h.ticker, date: baseDate, shares: baseShares, cost: baseCost, inferred: !h.purchaseDate, initial: true },
+    ...adds.map((a) => ({ ticker: h.ticker, ...a, inferred: false, initial: false })),
+  ].filter((l) => l.shares > 0);
+}
+
+app.post("/api/portfolio/trend", async (req, res) => {
+  try {
+    const holdings = (Array.isArray(req.body?.holdings) ? req.body.holdings : [])
+      .filter((h) => h?.ticker && Number(h.shares) > 0);
+    const range = TREND_CONFIG[req.body?.range] ? req.body.range : "1Y";
+    if (holdings.length === 0) return res.json({ range, series: [], lots: [] });
+    const cfg = TREND_CONFIG[range];
+
+    const cacheKey = `trend2:${range}:` + JSON.stringify(
+      holdings.map((h) => [h.ticker, h.shares, h.costBasis, h.purchaseDate || null, h.adds || []])
+        .sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+
+    const data = await cached(cacheKey, cfg.intraday ? 5 * 60 * 1000 : 30 * 60 * 1000, async () => {
+      const now = Date.now();
+      const tickers = [...new Set(holdings.map((h) => h.ticker))];
+      const daily = {}, ranged = {};
+      await Promise.all(tickers.map(async (t) => {
+        try { daily[t] = await chartCloses(t, new Date(now - INFER_DAYS * DAY_MS), "1d", 6 * 60 * 60 * 1000); }
+        catch (e) { console.error(`trend daily ${t} failed:`, e.message); daily[t] = []; }
+        if (cfg.interval === "1d") { ranged[t] = daily[t]; return; }
+        try {
+          ranged[t] = await chartCloses(t, new Date(now - (cfg.days + 4) * DAY_MS), cfg.interval,
+            cfg.intraday ? 5 * 60 * 1000 : 6 * 60 * 60 * 1000);
+        } catch (e) { console.error(`trend ${range} ${t} failed:`, e.message); ranged[t] = []; }
+      }));
+
+      // Time axis: every bar timestamp (intraday) or every NY trading date (daily/weekly) in the window.
+      const windowStart = now - cfg.days * DAY_MS;
+      const axisMap = new Map();
+      for (const t of tickers) {
+        for (const p of ranged[t]) {
+          if (p.t < windowStart) continue;
+          const k = cfg.intraday ? p.t : p.d;
+          if (!axisMap.has(k)) axisMap.set(k, p.t);
+        }
+      }
+      let axis = [...axisMap.values()].sort((a, b) => a - b).map((t) => ({ t, d: nyDate(t) }));
+      if (cfg.sessions) {
+        const keep = new Set([...new Set(axis.map((a) => a.d))].slice(-cfg.sessions));
+        axis = axis.filter((a) => keep.has(a.d));
+      }
+      if (axis.length === 0) return { range, series: [], lots: [] };
+
+      // Forward-filled closes per ticker on the shared axis.
+      const closesAt = {};
+      for (const t of tickers) {
+        const pts = ranged[t];
+        const out = new Array(axis.length).fill(null);
+        let i = 0, last = null;
+        for (let a = 0; a < axis.length; a++) {
+          while (i < pts.length && (cfg.intraday ? pts[i].t <= axis[a].t : pts[i].d <= axis[a].d)) { last = pts[i].close; i++; }
+          out[a] = last;
+        }
+        const first = out.findIndex((v) => v != null);
+        for (let a = 0; a < first; a++) out[a] = out[first];
+        closesAt[t] = out;
+      }
+
+      const lots = holdings.flatMap((h) => buildLots(h, inferPurchaseDate(daily[h.ticker], Number(h.costBasis))));
+      for (const l of lots) {
+        if (!l.date) { l.start = 0; continue; }
+        const idx = axis.findIndex((a) => a.d >= l.date);
+        // Bought after the last bar (e.g. mid-week on the weekly Max view): show it on the latest point.
+        l.start = idx !== -1 ? idx : (l.date <= nyDate(now) ? axis.length - 1 : Infinity);
+      }
+
+      const series = [];
+      const refClose = new Map();
+      let prevValue = null, value0 = 0, cumPurch = 0;
+      for (let a = 0; a < axis.length; a++) {
+        let value = 0, invested = 0, flow = 0;
+        const purchases = [], perTicker = {};
+        for (const l of lots) {
+          if (a < l.start) continue;
+          const c = closesAt[l.ticker]?.[a];
+          if (c == null) continue;
+          if (!refClose.has(l)) refClose.set(l, c);
+          const v = l.shares * c;
+          value += v;
+          invested += l.shares * l.cost;
+          if (a === l.start && a > 0) {
+            flow += v;
+            purchases.push({ ticker: l.ticker, date: l.date, shares: l.shares, amount: r2(v), cost: r2(l.cost), inferred: l.inferred, initial: l.initial });
+          }
+          perTicker[l.ticker] = (perTicker[l.ticker] || 0) + l.shares * (c - refClose.get(l));
+        }
+        if (a === 0) value0 = value;
+        cumPurch += flow;
+        const chg = prevValue == null ? 0 : value - prevValue;
+        const cumChg = value - value0;
+        const cumMarket = cumChg - cumPurch;
+        const base = value0 + cumPurch;
+        const movers = Object.entries(perTicker)
+          .filter(([, v]) => Math.abs(v) >= 0.01)
+          .sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]))
+          .slice(0, 4)
+          .map(([ticker, v]) => ({ ticker, chg: r2(v) }));
+        series.push({
+          t: axis[a].t, date: axis[a].d,
+          value: r2(value), invested: r2(invested),
+          chg: r2(chg), flow: r2(flow), marketChg: r2(chg - flow),
+          marketChgPct: prevValue ? ((chg - flow) / prevValue) * 100 : 0,
+          cumChg: r2(cumChg), cumChgPct: value0 ? (cumChg / value0) * 100 : null,
+          cumPurch: r2(cumPurch), cumMarket: r2(cumMarket), cumMarketPct: base ? (cumMarket / base) * 100 : null,
+          purchases, movers,
+        });
+        prevValue = value;
+      }
+
+      return {
+        range, interval: cfg.interval, series,
+        lots: lots.map((l) => ({ ticker: l.ticker, date: l.date, shares: l.shares, inferred: l.inferred, initial: l.initial })),
+      };
+    });
+
+    res.json(data);
+  } catch (e) {
+    console.error("portfolio trend error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ─── Ticker / company search (Research tab) ───────────────────────────────────
+const SEARCH_TYPES = new Set(["EQUITY", "ETF", "MUTUALFUND", "INDEX"]);
+app.get("/api/search", async (req, res) => {
+  try {
+    const q = String(req.query.q || "").trim().slice(0, 60);
+    if (!q) return res.json({ results: [] });
+    const results = await cached(`search:${q.toLowerCase()}`, 10 * 60 * 1000, async () => {
+      const r = await yahooFinance.search(q, { quotesCount: 12, newsCount: 0 }, { validateResult: false });
+      return (r.quotes || [])
+        .filter((x) => x.symbol && x.isYahooFinance !== false && SEARCH_TYPES.has(x.quoteType))
+        .map((x) => ({
+          symbol: x.symbol,
+          name: x.longname || x.shortname || x.symbol,
+          type: x.quoteType,
+          exchange: x.exchDisp || x.exchange || "",
+        }));
+    });
+    res.json({ results });
+  } catch (e) {
+    console.error("search error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get("/api/info", async (req, res) => {
+  try {
+    const symbol = req.query.symbol;
+    if (!symbol) return res.status(400).json({ error: "symbol required" });
+    const modules = ["assetProfile", "summaryDetail", "financialData", "defaultKeyStatistics", "price"];
+    const result = await yahooFinance.quoteSummary(symbol, { modules });
+    res.json(result);
+  } catch (e) {
+    console.error("info error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// MARKET RESEARCH ENDPOINTS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// ─── Indices: S&P, Nasdaq, Dow, Russell, VIX + intraday sparklines ────────────
+app.get("/api/market/indices", async (req, res) => {
+  try {
+    const data = await cached("market:indices", 5 * 60 * 1000, async () => {
+      const symbols = ["^GSPC", "BTC-USD", "SNOW", "GC=F", "^VIX"];
+      const quotes = await yahooFinance.quote(symbols);
+      const qs = Array.isArray(quotes) ? quotes : [quotes];
+      const day = 24 * 60 * 60 * 1000;
+      // Preserve order from symbols[]
+      const byOrder = symbols.map(sym => qs.find(q => q?.symbol === sym)).filter(Boolean);
+      const results = await Promise.all(
+        byOrder.map(async (q) => {
+          let sparkline = [];
+          try {
+            const chart = await yahooFinance.chart(q.symbol, {
+              period1: new Date(Date.now() - 2 * day),
+              interval: "15m",
+            });
+            sparkline = (chart.quotes || [])
+              .filter((p) => p.close != null)
+              .slice(-60)
+              .map((p) => ({ date: p.date, close: p.close }));
+          } catch {}
+          return {
+            symbol: q.symbol,
+            shortName: q.shortName || q.longName,
+            price: q.regularMarketPrice,
+            change: q.regularMarketChange,
+            changePct: q.regularMarketChangePercent,
+            previousClose: q.regularMarketPreviousClose,
+            sparkline,
+          };
+        })
+      );
+      return results;
+    });
+    res.json(data);
+  } catch (e) {
+    console.error("indices error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ─── Sector ETFs: 11 SPDR sectors ─────────────────────────────────────────────
+app.get("/api/market/sectors", async (req, res) => {
+  try {
+    const data = await cached("market:sectors", 5 * 60 * 1000, async () => {
+      const sectors = [
+        { symbol: "XLK",  name: "Technology" },
+        { symbol: "XLC",  name: "Communication" },
+        { symbol: "XLY",  name: "Consumer Disc." },
+        { symbol: "XLP",  name: "Consumer Staples" },
+        { symbol: "XLF",  name: "Financials" },
+        { symbol: "XLV",  name: "Health Care" },
+        { symbol: "XLI",  name: "Industrials" },
+        { symbol: "XLE",  name: "Energy" },
+        { symbol: "XLU",  name: "Utilities" },
+        { symbol: "XLB",  name: "Materials" },
+        { symbol: "XLRE", name: "Real Estate" },
+      ];
+      const quotes = await yahooFinance.quote(sectors.map((s) => s.symbol));
+      const qs = Array.isArray(quotes) ? quotes : [quotes];
+      return sectors.map((s) => {
+        const q = qs.find((x) => x.symbol === s.symbol) || {};
+        return {
+          symbol: s.symbol,
+          name: s.name,
+          price: q.regularMarketPrice,
+          change: q.regularMarketChange,
+          changePct: q.regularMarketChangePercent,
+        };
+      });
+    });
+    res.json(data);
+  } catch (e) {
+    console.error("sectors error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ─── Movers: gainers / losers / most active ────────────────────────────────────
+app.get("/api/market/movers", async (req, res) => {
+  try {
+    const data = await cached("market:movers", 15 * 60 * 1000, async () => {
+      const ids = ["day_gainers", "day_losers", "most_actives"];
+      const out = await Promise.all(
+        ids.map(async (scrId) => {
+          try {
+            const r = await yahooFinance.screener({ scrIds: scrId, count: 10 });
+            return (r.quotes || []).map((q) => ({
+              symbol: q.symbol,
+              shortName: q.shortName || q.longName,
+              price: q.regularMarketPrice,
+              change: q.regularMarketChange,
+              changePct: q.regularMarketChangePercent,
+              volume: q.regularMarketVolume,
+              marketCap: q.marketCap,
+            }));
+          } catch (e) {
+            console.error(`screener ${scrId} failed:`, e.message);
+            return [];
+          }
+        })
+      );
+      return { gainers: out[0], losers: out[1], mostActive: out[2] };
+    });
+    res.json(data);
+  } catch (e) {
+    console.error("movers error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ─── Trending: most-searched US tickers today ─────────────────────────────────
+app.get("/api/market/trending", async (req, res) => {
+  try {
+    const data = await cached("market:trending", 30 * 60 * 1000, async () => {
+      let symbols = [];
+      try {
+        const r = await yahooFinance.trendingSymbols("US");
+        symbols = (r.quotes || []).map((q) => q.symbol).slice(0, 10);
+      } catch (e) {
+        console.error("trendingSymbols failed:", e.message);
+        return [];
+      }
+      if (symbols.length === 0) return [];
+      const quotes = await yahooFinance.quote(symbols);
+      const qs = Array.isArray(quotes) ? quotes : [quotes];
+      return qs.map((q) => ({
+        symbol: q.symbol,
+        shortName: q.shortName || q.longName,
+        price: q.regularMarketPrice,
+        changePct: q.regularMarketChangePercent,
+        change: q.regularMarketChange,
+      }));
+    });
+    res.json(data);
+  } catch (e) {
+    console.error("trending error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ─── News: aggregated across supplied tickers ─────────────────────────────────
+app.get("/api/market/news", async (req, res) => {
+  try {
+    const tickers = (req.query.tickers || "")
+      .split(",").map((s) => s.trim()).filter(Boolean).slice(0, 12);
+    const key = `market:news:${[...tickers].sort().join(",")}`;
+    const data = await cached(key, 10 * 60 * 1000, async () => {
+      if (tickers.length === 0) return [];
+      const all = await Promise.all(
+        tickers.map(async (t) => {
+          try {
+            const r = await yahooFinance.search(t, { newsCount: 3, quotesCount: 0 });
+            return (r.news || []).map((n) => ({ ...n, ticker: t }));
+          } catch {
+            return [];
+          }
+        })
+      );
+      const flat = all.flat();
+      // Dedupe by uuid
+      const seen = new Set();
+      const unique = flat.filter((n) => {
+        if (!n.uuid || seen.has(n.uuid)) return false;
+        seen.add(n.uuid);
+        return true;
+      });
+      // Sort by publish time desc, take top 15
+      unique.sort((a, b) => (b.providerPublishTime?.getTime?.() || b.providerPublishTime || 0) -
+                            (a.providerPublishTime?.getTime?.() || a.providerPublishTime || 0));
+      return unique.slice(0, 15).map((n) => {
+        const ts = n.providerPublishTime;
+        const ms = ts instanceof Date ? ts.getTime() : typeof ts === "number" ? ts * 1000 : null;
+        return {
+          uuid: n.uuid,
+          title: n.title,
+          publisher: n.publisher,
+          link: n.link,
+          publishedAt: ms,
+          ticker: n.ticker,
+          thumbnail: n.thumbnail?.resolutions?.[0]?.url || null,
+        };
+      });
+    });
+    res.json(data);
+  } catch (e) {
+    console.error("news error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ─── Portfolio stats: batched 52w highs/lows + avg volume for insights ────────
+app.get("/api/market/portfolio-stats", async (req, res) => {
+  try {
+    const tickers = (req.query.tickers || "")
+      .split(",").map((s) => s.trim()).filter(Boolean).slice(0, 30);
+    if (tickers.length === 0) return res.json({});
+    const key = `market:pstats:${[...tickers].sort().join(",")}`;
+    const data = await cached(key, 60 * 60 * 1000, async () => {
+      const quotes = await yahooFinance.quote(tickers);
+      const qs = Array.isArray(quotes) ? quotes : [quotes];
+      const out = {};
+      for (const q of qs) {
+        if (!q?.symbol) continue;
+        out[q.symbol] = {
+          fiftyTwoWeekHigh: q.fiftyTwoWeekHigh,
+          fiftyTwoWeekLow: q.fiftyTwoWeekLow,
+          fiftyDayAverage: q.fiftyDayAverage,
+          twoHundredDayAverage: q.twoHundredDayAverage,
+          averageDailyVolume10Day: q.averageDailyVolume10Day,
+          averageDailyVolume3Month: q.averageDailyVolume3Month,
+          regularMarketVolume: q.regularMarketVolume,
+          beta: q.beta,
+        };
+      }
+      return out;
+    });
+    res.json(data);
+  } catch (e) {
+    console.error("portfolio-stats error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ─── Sector constituents: top 5 by market cap ─────────────────────────────────
+const SECTOR_TOP_CONSTITUENTS = {
+  XLK:  ["AAPL", "MSFT", "NVDA", "AVGO", "ORCL"],
+  XLC:  ["META", "GOOGL", "NFLX", "DIS",  "CMCSA"],
+  XLY:  ["AMZN", "TSLA", "MCD",  "HD",    "LOW"],
+  XLP:  ["WMT",  "COST", "PG",   "KO",    "PEP"],
+  XLF:  ["BRK-B","JPM",  "V",    "MA",    "BAC"],
+  XLV:  ["LLY",  "UNH",  "JNJ",  "ABBV",  "MRK"],
+  XLI:  ["GE",   "CAT",  "RTX",  "UBER",  "HON"],
+  XLE:  ["XOM",  "CVX",  "COP",  "WMB",   "EOG"],
+  XLU:  ["NEE",  "SO",   "DUK",  "CEG",   "AEP"],
+  XLB:  ["LIN",  "SHW",  "ECL",  "APD",   "FCX"],
+  XLRE: ["PLD",  "AMT",  "WELL", "EQIX",  "SPG"],
+};
+
+app.get("/api/market/sector-constituents", async (req, res) => {
+  try {
+    const sector = req.query.sector;
+    const tickers = SECTOR_TOP_CONSTITUENTS[sector];
+    if (!tickers) return res.status(400).json({ error: "unknown sector" });
+
+    const data = await cached(`market:constituents:${sector}`, 5 * 60 * 1000, async () => {
+      const quotes = await yahooFinance.quote(tickers);
+      const qs = Array.isArray(quotes) ? quotes : [quotes];
+      return tickers.map((sym) => {
+        const q = qs.find((x) => x.symbol === sym) || {};
+        return {
+          symbol: sym,
+          shortName: q.longName || q.shortName || sym,
+          price: q.regularMarketPrice,
+          change: q.regularMarketChange,
+          changePct: q.regularMarketChangePercent,
+          marketCap: q.marketCap,
+        };
+      });
+    });
+    res.json(data);
+  } catch (e) {
+    console.error("constituents error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ─── Cache inspection / invalidation ──────────────────────────────────────────
+app.post("/api/market/cache/clear", (req, res) => {
+  cache.clear();
+  res.json({ ok: true, cleared: true });
+});
+
+// ─── Ticker profiles (name / sector) ──────────────────────────────────────────
+// Used to fill in the sector for holdings added by hand or by CSV import.
+app.get("/api/profile", async (req, res) => {
+  const symbols = (req.query.symbols || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 100);
+  const out = {};
+  await Promise.all(symbols.map(async (symbol) => {
+    try {
+      out[symbol] = await cached(`profile:${symbol}`, 7 * 24 * 60 * 60 * 1000, async () => {
+        const r = await yahooFinance.quoteSummary(symbol, { modules: ["price", "assetProfile"] })
+          .catch(() => yahooFinance.quoteSummary(symbol, { modules: ["price"] }));
+        const type = r.price?.quoteType || null;
+        return {
+          name: r.price?.longName || r.price?.shortName || null,
+          type,
+          sector: r.assetProfile?.sector || (type === "ETF" ? "ETF" : type === "MUTUALFUND" ? "Fund" : null),
+        };
+      });
+    } catch (e) {
+      console.error(`profile error (${symbol}):`, e.message);
+      out[symbol] = null;
+    }
+  }));
+  res.json(out);
+});
+
+// ─── Holdings file (source of truth) ──────────────────────────────────────────
+// Holdings live in data/holdings.json so they can be edited by hand (or from chat)
+// and every browser sees the same positions. Only durable fields are stored;
+// prices are fetched live by the client.
+const HOLDINGS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "holdings.json");
+const HOLDING_FIELDS = ["id", "ticker", "shares", "costBasis", "name", "sector", "account", "purchaseDate", "adds"];
+
+const cleanHolding = (h) =>
+  Object.fromEntries(HOLDING_FIELDS.filter((k) => h[k] !== undefined && h[k] !== null).map((k) => [k, h[k]]));
+
+app.get("/api/holdings", async (_req, res) => {
+  try {
+    const [raw, stat] = await Promise.all([fs.readFile(HOLDINGS_FILE, "utf8"), fs.stat(HOLDINGS_FILE)]);
+    const holdings = JSON.parse(raw);
+    if (!Array.isArray(holdings)) throw new Error("holdings.json must contain an array");
+    res.json({ holdings, mtime: stat.mtimeMs });
+  } catch (e) {
+    if (e.code === "ENOENT") return res.status(404).json({ error: "no holdings file" });
+    console.error("holdings read error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.put("/api/holdings", async (req, res) => {
+  try {
+    const list = req.body?.holdings;
+    if (!Array.isArray(list)) return res.status(400).json({ error: "holdings array required" });
+    for (const h of list) {
+      if (!h?.ticker || !Number.isFinite(Number(h.shares)) || !Number.isFinite(Number(h.costBasis)))
+        return res.status(400).json({ error: `invalid holding: ${JSON.stringify(h)}` });
+    }
+    // Refuse to overwrite edits made to the file since this client loaded it
+    // (e.g. holdings.json was updated by hand while a browser tab was open).
+    const baseMtime = req.body?.baseMtime;
+    if (baseMtime != null) {
+      try {
+        const cur = await fs.stat(HOLDINGS_FILE);
+        if (cur.mtimeMs !== baseMtime)
+          return res.status(409).json({ error: "holdings.json changed on disk — reload the page" });
+      } catch (e) {
+        if (e.code !== "ENOENT") throw e;
+      }
+    }
+    const cleaned = list.map(cleanHolding);
+    const out = "[\n" + cleaned.map((h) => "  " + JSON.stringify(h)).join(",\n") + "\n]\n";
+    await fs.mkdir(path.dirname(HOLDINGS_FILE), { recursive: true });
+    const tmp = HOLDINGS_FILE + ".tmp";
+    await fs.writeFile(tmp, out);
+    await fs.rename(tmp, HOLDINGS_FILE);
+    const stat = await fs.stat(HOLDINGS_FILE);
+    res.json({ ok: true, count: cleaned.length, mtime: stat.mtimeMs });
+  } catch (e) {
+    console.error("holdings write error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get("/api/health", (_req, res) => res.json({ ok: true }));
+
+// ─── Built app (npm start) ────────────────────────────────────────────────────
+// After `vite build`, serve the dashboard from this server so the whole app runs
+// on one port. In development Vite serves the UI and proxies /api here instead.
+const DIST_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
+app.use(express.static(DIST_DIR));
+app.use((req, res, next) => {
+  if (req.method !== "GET" || req.path.startsWith("/api")) return next();
+  res.sendFile(path.join(DIST_DIR, "index.html"), (err) => err && next());
+});
+
+app.listen(PORT, () => {
+  console.log(`✓ Finance API ready on http://localhost:${PORT}`);
+});
