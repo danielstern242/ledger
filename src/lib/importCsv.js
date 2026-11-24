@@ -113,15 +113,17 @@ export function parsePositionsCsv(text) {
   return { broker, account: fileAccount, positions, warnings, skipped };
 }
 
-// Replace each imported account's holdings with the file's positions. Holdings in
-// other accounts are untouched. Matching tickers keep their id, sector, purchase
-// dates and name so exclusions and edits survive re-imports.
+// Merge the file's positions into each imported account: matching tickers are
+// updated (keeping their id, sector, purchase dates and name), new tickers are
+// added. Nothing is ever removed — holdings missing from the file are kept and
+// reported as "notInFile"; removals happen manually. Other accounts are untouched.
 export function applyImport(holdings, positions, accountOverride) {
   const pos = positions.map((p) => ({ ...p, account: accountOverride ?? p.account ?? "" }));
   const accounts = [...new Set(pos.map((p) => p.account))];
-  const changes = { added: [], updated: [], removed: [], unchanged: [] };
+  const changes = { added: [], updated: [], unchanged: [], notInFile: [] };
   const stamp = Date.now();
-  let next = holdings.filter((h) => !accounts.includes(h.account || ""));
+  const updates = new Map(); // id → updated holding
+  const additions = [];
 
   for (const acct of accounts) {
     const existing = holdings.filter((h) => (h.account || "") === acct);
@@ -132,15 +134,15 @@ export function applyImport(holdings, positions, accountOverride) {
         used.add(match.id);
         const same = match.shares === p.shares && Math.abs(match.costBasis - p.costBasis) < 0.005;
         (same ? changes.unchanged : changes.updated).push(p.ticker);
-        next.push({ ...match, shares: p.shares, costBasis: p.costBasis, account: acct || undefined,
-          ...(p.price ? { price: match.price || p.price } : {}) });
+        updates.set(match.id, { ...match, shares: p.shares, costBasis: p.costBasis });
       } else {
         changes.added.push(p.ticker);
-        next.push({ id: `h-${stamp}-${acct.length}-${i}`, ticker: p.ticker, shares: p.shares, costBasis: p.costBasis,
+        additions.push({ id: `h-${stamp}-${acct.length}-${i}`, ticker: p.ticker, shares: p.shares, costBasis: p.costBasis,
           name: p.name || undefined, account: acct || undefined, price: p.price || 0, dayChangePct: null });
       }
     }
-    for (const h of existing) if (!used.has(h.id)) changes.removed.push(h.ticker);
+    for (const h of existing) if (!used.has(h.id)) changes.notInFile.push(h.ticker);
   }
+  const next = [...holdings.map((h) => updates.get(h.id) || h), ...additions];
   return { holdings: next, changes, accounts };
 }

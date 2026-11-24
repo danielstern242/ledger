@@ -294,7 +294,7 @@ export default function App() {
     setHoldings(next); setModal(null); setSelected(null);
     if(imported.length===1&&imported[0]) setAccountFilter(imported[0]);
     const parts=[changes.added.length&&`${changes.added.length} new`,changes.updated.length&&`${changes.updated.length} updated`,
-      changes.removed.length&&`${changes.removed.length} removed`].filter(Boolean);
+    ].filter(Boolean);
     setToastExiting(false); setToast({type:"ok",msg:`Imported ${imported.filter(Boolean).join(", ")||"positions"}${parts.length?` · ${parts.join(", ")}`:" · no changes"}`});
     // Live prices + names for new tickers, then sectors
     const added=[...new Set(changes.added)];

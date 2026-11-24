@@ -3,8 +3,8 @@ import { Upload, AlertCircle } from "lucide-react";
 import { Field, Modal, inputStyle } from "./ui.jsx";
 import { applyImport, parsePositionsCsv } from "../lib/importCsv.js";
 
-// Import a brokerage positions CSV. Replaces every holding in the chosen account
-// with the file's positions; holdings in other accounts are left alone.
+// Import a brokerage positions CSV into an account: adds new positions and updates
+// shares/cost for existing ones. Never removes holdings — that's done manually.
 export function ImportModal({ holdings, accounts, onClose, onApply }) {
   const [fileName, setFileName] = useState(null);
   const [parsed, setParsed] = useState(null);
@@ -72,10 +72,10 @@ export function ImportModal({ holdings, accounts, onClose, onApply }) {
           </div>
           {multiAccount ? (
             <div style={{ fontSize: 12, color: "var(--text-3)", marginBottom: 14 }}>
-              This file has several accounts ({[...new Set(parsed.positions.map((p) => p.account))].join(", ")}); each is replaced separately.
+              This file has several accounts ({[...new Set(parsed.positions.map((p) => p.account))].join(", ")}); each is updated separately.
             </div>
           ) : (
-            <Field label="Account" hint="All holdings in this account are replaced by the file. Other accounts aren't touched.">
+            <Field label="Account" hint="New positions are added and existing ones updated. Nothing is removed.">
               <input value={account} onChange={(e) => setAccount(e.target.value)} list="ledger-accounts"
                 placeholder="e.g. Fidelity Roth IRA" style={inputStyle} />
               <datalist id="ledger-accounts">{accounts.map((a) => <option key={a} value={a} />)}</datalist>
@@ -85,8 +85,8 @@ export function ImportModal({ holdings, accounts, onClose, onApply }) {
             <div style={{ padding: "12px 14px", borderRadius: 8, background: "var(--bg-input)", marginBottom: 14 }}>
               {chip("New", preview.changes.added, "var(--up)")}
               {chip("Updated", preview.changes.updated, "var(--accent)")}
-              {chip("Removed (not in file)", preview.changes.removed, "var(--down)")}
               {chip("Unchanged", preview.changes.unchanged, "var(--text-4)")}
+              {chip("Not in file · kept", preview.changes.notInFile, "var(--text-4)")}
             </div>
           )}
           {parsed.warnings.map((w) => (

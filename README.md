@@ -22,7 +22,7 @@ Export your positions from your brokerage as a CSV and drop it into **Import CSV
 - **Merrill:** export from the Positions page. The file works as-is.
 - **Other brokers:** any positions CSV with a header row containing a symbol column (`Symbol`/`Ticker`), a quantity column (`Quantity`/`Shares`) and a cost column works. The cost column can be per share (`Average Cost`, `Unit cost`) or a total (`Cost Basis`). If a ticker appears more than once, the rows are combined at a weighted average cost.
 
-Each import **replaces every holding in that account** and shows a preview of what's new, updated and removed before anything changes. Holdings in other accounts aren't touched. Account numbers are shortened to their last 4 digits.
+Each import **adds new positions and updates shares and cost for existing ones** in that account, with a preview before anything changes. It never removes holdings: positions missing from the file are kept, and removing them is done by hand in the dashboard. Holdings in other accounts aren't touched. Account numbers are shortened to their last 4 digits.
 
 You can also add, edit and remove holdings by hand in the dashboard.
 
