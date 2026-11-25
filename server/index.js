@@ -259,6 +259,27 @@ app.post("/api/portfolio/trend", async (req, res) => {
 
 // ─── Ticker / company search (Research tab) ───────────────────────────────────
 const SEARCH_TYPES = new Set(["EQUITY", "ETF", "MUTUALFUND", "INDEX"]);
+// ─── Benchmark series for the portfolio trend ranges ──────────────────────────
+// Closes for a benchmark (default SPY) over the same window and interval as
+// /api/portfolio/trend, so the client can compare returns on a common % base.
+app.get("/api/benchmark", async (req, res) => {
+  try {
+    const symbol = (req.query.symbol || "SPY").toUpperCase();
+    const range = TREND_CONFIG[req.query.range] ? req.query.range : "1M";
+    const cfg = TREND_CONFIG[range];
+    const period1 = new Date(Date.now() - cfg.days * DAY_MS);
+    const ttl = cfg.intraday ? 5 * 60 * 1000 : 60 * 60 * 1000;
+    const data = await cached(`bench:${symbol}:${range}:${nyDate(period1)}`, ttl, async () => {
+      const r = await yahooFinance.chart(symbol, { period1, interval: cfg.interval });
+      return (r.quotes || []).filter((q) => q.close != null).map((q) => ({ t: new Date(q.date).getTime(), close: q.close }));
+    });
+    res.json({ symbol, range, data });
+  } catch (e) {
+    console.error("benchmark error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 app.get("/api/search", async (req, res) => {
   try {
     const q = String(req.query.q || "").trim().slice(0, 60);

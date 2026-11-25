@@ -1,0 +1,97 @@
+import { useState } from "react";
+import { Eye, EyeOff, Pencil, Trash2 } from "lucide-react";
+import { PriceChart } from "../components/PriceChart.jsx";
+import { dayContribution } from "./Overview.jsx";
+import { Money, Pct, money, pct, usePrivacy } from "./ui.jsx";
+
+// Slide-out detail for one holding: price history, the position, and actions.
+export function HoldingPanel({ h, totalValue, excluded, onEdit, onRemove, onToggleExclude }) {
+  const hidden = usePrivacy();
+  const [confirming, setConfirming] = useState(false);
+  const weight = totalValue > 0 && !excluded ? (h.value / totalValue) * 100 : null;
+  const today = dayContribution(h);
+  const lots = [
+    ...(h.purchaseDate ? [{ date: h.purchaseDate, shares: null, cost: null, first: true }] : []),
+    ...(h.adds || []).map((a) => ({ date: String(a.date).slice(0, 10), shares: a.shares, cost: a.cost })),
+  ];
+
+  return (
+    <div style={{ padding: "22px 22px 28px" }}>
+      <div style={{ paddingRight: 36 }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+          <h2 style={{ margin: 0, fontSize: 24, fontWeight: 500 }}>{h.ticker}</h2>
+          {excluded && <span style={{ fontSize: 12, color: "var(--text-3)" }}>Hidden from totals</span>}
+        </div>
+        <div style={{ color: "var(--text-2)", marginTop: 2 }}>{h.name || "—"}</div>
+        <div style={{ color: "var(--text-3)", fontSize: 12.5, marginTop: 2 }}>
+          {[h.sector, h.account].filter(Boolean).join(", ") || "Unclassified"}
+        </div>
+      </div>
+
+      <div style={{ display: "flex", alignItems: "baseline", gap: 10, margin: "18px 0 6px" }}>
+        <span className="fig keep-visible" style={{ fontSize: 30, fontWeight: 300, letterSpacing: "-0.02em" }}>{money(h.price)}</span>
+        <Pct value={h.dayChangePct} />
+        <span style={{ color: "var(--text-3)", fontSize: 12.5 }}>today</span>
+      </div>
+
+      <div style={{ margin: "0 -6px 18px" }}>
+        <PriceChart ticker={h.ticker} height={170} />
+      </div>
+
+      <h3 style={{ fontSize: 14, fontWeight: 500, margin: "0 0 10px" }}>Your position</h3>
+      <dl style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px 20px", margin: 0, fontSize: 13 }}>
+        <Stat label="Market value"><Money value={h.value} /></Stat>
+        <Stat label="Weight">{weight == null ? "—" : <span className="fig keep-visible">{pct(weight, { signed: false, digits: 1 })}</span>}</Stat>
+        <Stat label="Shares"><span className="fig">{hidden ? "•••" : h.shares.toLocaleString("en-US", { maximumFractionDigits: 4 })}</span></Stat>
+        <Stat label="Average cost"><span className="fig keep-visible">{money(h.costBasis)}</span></Stat>
+        <Stat label="Cost basis"><Money value={h.costTotal} /></Stat>
+        <Stat label="Today">{today == null ? "—" : <Money value={today} signed tone />}</Stat>
+        <Stat label="Unrealized gain"><Money value={h.gain} signed tone /></Stat>
+        <Stat label="Return"><Pct value={h.gainPct} /></Stat>
+      </dl>
+
+      {lots.length > 0 && (
+        <>
+          <h3 style={{ fontSize: 14, fontWeight: 500, margin: "22px 0 8px" }}>Purchases</h3>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+            <tbody>
+              {lots.map((l, i) => (
+                <tr key={i} style={{ borderTop: "1px solid var(--rule)" }}>
+                  <td style={{ padding: "7px 0", color: "var(--text-2)" }}>{new Date(l.date + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</td>
+                  <td className="fig" style={{ textAlign: "right", color: "var(--text-3)" }}>
+                    {l.first ? "First purchase" : <>{hidden ? "•••" : `+${l.shares}`} at {money(l.cost)}</>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      <div style={{ display: "flex", gap: 8, marginTop: 24, flexWrap: "wrap" }}>
+        <button className="btn" onClick={() => onEdit(h)}><Pencil size={13} /> Edit</button>
+        <button className="btn" onClick={() => onToggleExclude(h.id)}>
+          {excluded ? <><Eye size={13} /> Include in totals</> : <><EyeOff size={13} /> Hide from totals</>}
+        </button>
+        {!confirming ? (
+          <button className="btn btn-danger" style={{ marginLeft: "auto" }} onClick={() => setConfirming(true)}><Trash2 size={13} /> Remove</button>
+        ) : (
+          <span style={{ marginLeft: "auto", display: "inline-flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+            Remove {h.ticker}?
+            <button className="btn btn-danger" onClick={() => onRemove(h.id)}>Remove</button>
+            <button className="btn btn-ghost" onClick={() => setConfirming(false)}>Cancel</button>
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Stat({ label, children }) {
+  return (
+    <div>
+      <dt style={{ color: "var(--text-3)", marginBottom: 2 }}>{label}</dt>
+      <dd style={{ margin: 0, fontSize: 15 }}>{children}</dd>
+    </div>
+  );
+}

@@ -16,7 +16,7 @@ export function MarketPulse({ indices, error, onTileClick }) {
 export function IndexTile({ idx, onClick }) {
   const isVix = idx.symbol === "^VIX";
   const positive = isVix ? (idx.changePct||0) < 0 : (idx.changePct||0) >= 0;
-  const hex = positive ? "#7fb069" : "#d16666";
+  const hex = positive ? "var(--chart-up, #7fb069)" : "var(--chart-down, #d16666)";
   const META = {
     "^GSPC":   { name: "S&P 500",      label: "Index",      clickable: false },
     "BTC-USD": { name: "Bitcoin",      label: "Crypto",     clickable: true  },

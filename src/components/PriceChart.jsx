@@ -33,7 +33,7 @@ export function PriceChart({ ticker, height=140, onRangeChange }) {
   }, [range, rangeReturn, onRangeChange]);
 
   const chartColor = rangeReturn==null?"var(--accent)":rangeReturn>=0?"var(--up)":"var(--down)";
-  const chartColorHex = rangeReturn==null?"#d4a373":rangeReturn>=0?"#7fb069":"#d16666";
+  const chartColorHex = rangeReturn==null?"var(--chart-line, #d4a373)":rangeReturn>=0?"var(--chart-up, #7fb069)":"var(--chart-down, #d16666)";
 
   // Thin the x-axis ticks so they don't crowd
   const tickCount = { "1D":6,"1W":7,"1M":6,"3M":6,"1Y":6,"5Y":5 }[range]||6;

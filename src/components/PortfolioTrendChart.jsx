@@ -224,7 +224,7 @@ export function PortfolioTrendChart({ enriched, onUpdatePurchaseDates }) {
   const purchasePoints = useMemo(() => series.filter(p => p.purchases?.length), [series]);
   const purchaseCount = purchasePoints.reduce((n,p)=>n+p.purchases.length,0);
   const inferredCount = data.lots.filter(l => l.initial && l.inferred).length;
-  const colorHex = !last ? "#d4a373" : last.cumMarket >= 0 ? "#7fb069" : "#d16666";
+  const colorHex = !last ? "var(--chart-line, #d4a373)" : last.cumMarket >= 0 ? "var(--chart-up, #7fb069)" : "var(--chart-down, #d16666)";
 
   // 5D: one tick per trading day. Otherwise a handful of evenly-spaced ticks.
   const xTicks = useMemo(() => {

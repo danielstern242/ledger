@@ -65,7 +65,7 @@ export const fmtRelativeTime = (ts) => {
   return `${Math.floor(secs/86400)}d ago`;
 };
 
+// Category colors; a theme can override them with --cat-1 … --cat-N
 export const SECTOR_COLORS = [
-  "#d4a373","#8b9d77","#b08968","#6b8e7f","#a67b5b",
-  "#97a97c","#c08552","#7d9b76","#b5838d","#8a9a5b",
+  "var(--cat-1, #d4a373)","var(--cat-2, #8b9d77)","var(--cat-3, #b08968)","var(--cat-4, #6b8e7f)","var(--cat-5, #a67b5b)","var(--cat-6, #97a97c)","var(--cat-7, #c08552)","var(--cat-8, #7d9b76)","var(--cat-9, #b5838d)","var(--cat-10, #8a9a5b)",
 ];
