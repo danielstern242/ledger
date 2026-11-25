@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Upload, ChevronRight } from "lucide-react";
 import { HeroChart } from "./HeroChart.jsx";
+import { CashFlow, NetWorth } from "./NetWorth.jsx";
 import { Money, Pct, Seg, SectionHead, money, pct, usePrivacy } from "./ui.jsx";
 
 // Dollar change today for one holding. Value already includes today's move, so
@@ -21,7 +22,7 @@ export function useCategoryColors(names) {
   }, [key]);
 }
 
-export function Overview({ p, onOpenHolding, onGoHoldings, onImport }) {
+export function Overview({ p, ex, holdingsValue, onOpenHolding, onGoHoldings, onGoExpenses, onImport }) {
   const hidden = usePrivacy();
   const { activeEnriched: active, enriched, totals, excludedIds, marketOpen } = p;
 
@@ -90,6 +91,13 @@ export function Overview({ p, onOpenHolding, onGoHoldings, onImport }) {
         <Allocation active={active} total={totals.value} accounts={p.accounts} />
         <Concentration active={active} total={totals.value} />
       </div>
+
+      {ex?.loaded && (
+        <div className="v2-duo" style={{ display: "grid", gridTemplateColumns: ex.transactions.length ? "repeat(2, minmax(0,1fr))" : "minmax(0,1fr)", gap: 20 }}>
+          <NetWorth holdingsValue={holdingsValue} x={ex} />
+          {ex.transactions.length > 0 && <CashFlow x={ex} onOpen={onGoExpenses} />}
+        </div>
+      )}
 
       <LargestPositions active={active} total={totals.value} onOpen={onOpenHolding} onAll={onGoHoldings} count={enriched.length} />
     </div>

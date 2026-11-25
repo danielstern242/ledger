@@ -4,6 +4,18 @@ import YahooFinance from "yahoo-finance2";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const DATA_DIR = path.join(ROOT, "data");
+
+// Minimal .env loader (KEY=value lines) so secrets stay out of the code
+try {
+  for (const line of readFileSync(path.join(ROOT, ".env"), "utf8").split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
+  }
+} catch { /* no .env file */ }
 
 const yahooFinance = new YahooFinance();
 const app = express();
@@ -706,6 +718,105 @@ app.put("/api/holdings", async (req, res) => {
     res.json({ ok: true, count: cleaned.length, mtime: stat.mtimeMs });
   } catch (e) {
     console.error("holdings write error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ─── Data stores (expenses, accounts) ─────────────────────────────────────────
+// Each store is one JSON file under data/. Writes carry the mtime the client last
+// saw so a stale browser tab can't overwrite newer data (same as holdings).
+const STORES = {
+  transactions: "expenses/transactions.json",
+  rules: "expenses/rules.json",
+  merchants: "expenses/merchants.json",
+  budgets: "expenses/budgets.json",
+  profile: "expenses/profile.json",
+  accounts: "accounts.json",
+};
+const storePath = (name) => path.join(DATA_DIR, STORES[name]);
+// One record per line for arrays so the files diff and read well
+const serialize = (data) => Array.isArray(data)
+  ? "[\n" + data.map((x) => "  " + JSON.stringify(x)).join(",\n") + "\n]\n"
+  : JSON.stringify(data, null, 2) + "\n";
+
+app.get("/api/store/:name", async (req, res) => {
+  if (!STORES[req.params.name]) return res.status(404).json({ error: "unknown store" });
+  try {
+    const [raw, stat] = await Promise.all([fs.readFile(storePath(req.params.name), "utf8"), fs.stat(storePath(req.params.name))]);
+    res.json({ data: JSON.parse(raw), mtime: stat.mtimeMs });
+  } catch (e) {
+    if (e.code === "ENOENT") return res.json({ data: null, mtime: null });
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.put("/api/store/:name", express.json({ limit: "20mb" }), async (req, res) => {
+  const name = req.params.name;
+  if (!STORES[name]) return res.status(404).json({ error: "unknown store" });
+  try {
+    const file = storePath(name);
+    const { data, baseMtime } = req.body || {};
+    if (data === undefined) return res.status(400).json({ error: "data required" });
+    if (baseMtime !== undefined) {
+      try {
+        const cur = await fs.stat(file);
+        if (cur.mtimeMs !== baseMtime) return res.status(409).json({ error: `${STORES[name]} changed on disk — reload the page` });
+      } catch (e) { if (e.code !== "ENOENT") throw e; }
+    }
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file + ".tmp", serialize(data));
+    await fs.rename(file + ".tmp", file);
+    res.json({ ok: true, mtime: (await fs.stat(file)).mtimeMs });
+  } catch (e) {
+    console.error(`store ${name} write error:`, e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ─── Statement inbox (data/inbox) ─────────────────────────────────────────────
+// Drop bank/card CSVs into data/inbox; the app imports them on load and the
+// server then moves them to data/inbox/imported.
+const INBOX = path.join(DATA_DIR, "inbox");
+app.get("/api/inbox", async (_req, res) => {
+  try {
+    await fs.mkdir(INBOX, { recursive: true });
+    const names = (await fs.readdir(INBOX)).filter((n) => /\.csv$/i.test(n));
+    const files = await Promise.all(names.map(async (name) => ({ name, text: await fs.readFile(path.join(INBOX, name), "utf8") })));
+    res.json({ files });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+app.post("/api/inbox/done", async (req, res) => {
+  try {
+    const done = path.join(INBOX, "imported");
+    await fs.mkdir(done, { recursive: true });
+    for (const name of req.body?.names || []) {
+      if (name.includes("/") || name.includes("\\")) continue;
+      const stamp = new Date().toISOString().slice(0, 10);
+      await fs.rename(path.join(INBOX, name), path.join(done, `${stamp} ${name}`)).catch(() => {});
+    }
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ─── AI (optional) ────────────────────────────────────────────────────────────
+// Set ANTHROPIC_API_KEY in .env to enable. The key never reaches the browser.
+const AI_MODEL = () => process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
+app.get("/api/ai/status", (_req, res) => res.json({ enabled: !!process.env.ANTHROPIC_API_KEY, model: AI_MODEL() }));
+app.post("/api/ai", express.json({ limit: "5mb" }), async (req, res) => {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return res.status(400).json({ error: "Add ANTHROPIC_API_KEY to the .env file in the ledger folder to use AI features." });
+  try {
+    const { system, messages, maxTokens = 1500 } = req.body || {};
+    const r = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model: AI_MODEL(), max_tokens: maxTokens, system, messages }),
+    });
+    const body = await r.json();
+    if (!r.ok) return res.status(r.status).json({ error: body?.error?.message || `Anthropic API error ${r.status}` });
+    res.json({ text: (body.content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n") });
+  } catch (e) {
+    console.error("ai error:", e.message);
     res.status(500).json({ error: e.message });
   }
 });

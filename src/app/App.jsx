@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle, BarChart3, Check, Download, Eye, EyeOff, Globe, LayoutDashboard, List, Loader2, Moon,
-  MoreHorizontal, Plus, RefreshCw, Search, Settings, Sun, Upload,
+  MoreHorizontal, Plus, Receipt, RefreshCw, Search, Settings, Sun, Upload, Wallet,
 } from "lucide-react";
 import { AnalyticsView } from "../components/AnalyticsView.jsx";
 import { HoldingModal } from "../components/HoldingModal.jsx";
@@ -12,6 +12,10 @@ import { HoldingPanel } from "./HoldingPanel.jsx";
 import { SettingsModal } from "./SettingsModal.jsx";
 import { Holdings } from "./Holdings.jsx";
 import { Overview } from "./Overview.jsx";
+import { EXPENSE_TABS, Expenses } from "./expenses/Expenses.jsx";
+import { ImportStatementModal } from "./expenses/ImportStatementModal.jsx";
+import { useExpenses } from "./expenses/useExpenses.js";
+import { netWorthOf } from "./NetWorth.jsx";
 import { usePortfolio } from "./usePortfolio.js";
 import { Drawer, Menu, PrivacyContext } from "./ui.jsx";
 import "./theme.css";
@@ -19,6 +23,7 @@ import "./theme.css";
 const VIEWS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "holdings", label: "Holdings", icon: List },
+  { id: "expenses", label: "Expenses", icon: Wallet },
   { id: "analysis", label: "Analysis", icon: BarChart3 },
   { id: "research", label: "Research", icon: Globe },
 ];
@@ -36,16 +41,30 @@ const ago = (ts) => {
 
 export default function App() {
   const p = usePortfolio();
-  const [view, setViewState] = useState(() => (VIEWS.some((v) => "#" + v.id === location.hash) ? location.hash.slice(1) : "overview"));
+  const ex = useExpenses();
+  const fromHash = () => {
+    const [v, sub] = location.hash.slice(1).split("/");
+    return { v: VIEWS.some((x) => x.id === v) ? v : null, sub: EXPENSE_TABS.some((t) => t.id === sub) ? sub : null };
+  };
+  const [view, setViewState] = useState(() => fromHash().v || "overview");
+  const [expSub, setExpSubState] = useState(() => fromHash().sub || "month");
+  const [stmtOpen, setStmtOpen] = useState(false);
   const [privacy, setPrivacy] = useState(() => localStorage.getItem("ledger-privacy") === "1");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsVersion, setSettingsVersion] = useState(0); // remounts charts after a settings change
   const { loaded, holdings, handleRefresh, marketOpen, lastRefreshedAt, refreshing, theme, setTheme } = p;
 
-  const setView = useCallback((v) => { if (location.hash !== "#" + v) history.pushState(null, "", "#" + v); setViewState(v); window.scrollTo({ top: 0 }); }, []);
+  const go = useCallback((v, sub) => {
+    const hash = "#" + v + (v === "expenses" && sub ? "/" + sub : "");
+    if (location.hash !== hash) history.pushState(null, "", hash);
+    setViewState(v); if (sub) setExpSubState(sub);
+    window.scrollTo({ top: 0 });
+  }, []);
+  const setView = useCallback((v) => go(v, v === "expenses" ? expSub : null), [go, expSub]);
+  const setExpSub = useCallback((sub) => go("expenses", sub), [go]);
   useEffect(() => {
-    const onHash = () => { const v = location.hash.slice(1); if (VIEWS.some((x) => x.id === v)) setViewState(v); };
+    const onHash = () => { const { v, sub } = fromHash(); if (v) setViewState(v); if (sub) setExpSubState(sub); };
     window.addEventListener("popstate", onHash); window.addEventListener("hashchange", onHash);
     return () => { window.removeEventListener("popstate", onHash); window.removeEventListener("hashchange", onHash); };
   }, []);
@@ -76,12 +95,33 @@ export default function App() {
   const openHolding = useCallback((h) => p.setSelected(h), [p]);
   const selected = p.selected ? p.enriched.find((h) => h.id === p.selected.id) || null : null;
   const isDark = theme === "dark";
+  const toast = useCallback((msg, type = "ok") => { p.setToastExiting(false); p.setToast({ type, msg }); }, [p]);
+
+  // Net worth: every holding (whatever account is selected), plus accounts kept on the Overview
+  const holdingsValue = useMemo(() => p.enriched.filter((h) => !p.excludedIds.has(h.id)).reduce((s, h) => s + (h.value || 0), 0), [p.enriched, p.excludedIds]);
+  // Record this month's net worth once prices are fresh (one write per session)
+  const [snapped, setSnapped] = useState(false);
+  useEffect(() => {
+    if (snapped || !ex.loaded || !lastRefreshedAt || Date.now() - lastRefreshedAt > STALE_MS || !holdingsValue) return;
+    setSnapped(true);
+    const month = new Date().toLocaleDateString("en-CA").slice(0, 7);
+    const nw = Math.round(netWorthOf(holdingsValue, ex.accounts.accounts) * 100) / 100;
+    const snaps = (ex.accounts.snapshots || []).filter((s) => s.month !== month);
+    ex.updateAccounts({ ...ex.accounts, snapshots: [...snaps, { month, netWorth: nw }].sort((a, b) => a.month.localeCompare(b.month)) });
+  }, [snapped, ex, lastRefreshedAt, holdingsValue]);
+  // Statements picked up from data/inbox
+  useEffect(() => {
+    if (!ex.inboxResult) return;
+    const r = ex.inboxResult;
+    toast(r.failed.length ? `Couldn't import ${r.failed.join("; ")}` : `Imported ${r.added} transactions from ${r.files} statement${r.files === 1 ? "" : "s"} in data/inbox`, r.failed.length ? "err" : "ok");
+    ex.setInboxResult(null);
+  }, [ex, toast]);
 
   const actions = useMemo(() => [
     { label: "Add holding", icon: Plus, run: () => p.setModal("add"), onClick: () => p.setModal("add") },
-    { label: "Import CSV", icon: Upload, run: () => p.setModal("import"), onClick: () => p.setModal("import"), keywords: "upload broker merrill" },
+    { label: "Import positions", icon: Upload, run: () => p.setModal("import"), onClick: () => p.setModal("import"), keywords: "upload broker merrill" },
     { label: "Export CSV", icon: Download, run: p.handleExport, onClick: p.handleExport, keywords: "download" },
-    { label: "Export for CFO Dashboard", icon: Download, run: p.handleExportForMoneyQuest, onClick: p.handleExportForMoneyQuest, keywords: "money quest json" },
+    { label: "Import statements", icon: Receipt, run: () => setStmtOpen(true), onClick: () => setStmtOpen(true), keywords: "bank card expenses transactions csv" },
     { label: "Refresh prices now", icon: RefreshCw, run: () => handleRefresh(), onClick: () => handleRefresh(), keywords: "update quotes" },
     { label: isDark ? "Switch to light mode" : "Switch to dark mode", icon: isDark ? Sun : Moon, run: () => setTheme(isDark ? "light" : "dark"), onClick: () => setTheme(isDark ? "light" : "dark"), keywords: "theme" },
     { label: privacy ? "Show amounts" : "Hide amounts", icon: privacy ? Eye : EyeOff, run: () => setPrivacy((x) => !x), onClick: () => setPrivacy((x) => !x), keywords: "privacy" },
@@ -90,12 +130,13 @@ export default function App() {
 
   const commands = useMemo(() => [
     ...VIEWS.map((v) => ({ label: `Go to ${v.label}`, icon: v.icon, group: "Pages", run: () => setView(v.id) })),
+    ...EXPENSE_TABS.map((t) => ({ label: `Expenses: ${t.label}`, icon: Wallet, group: "Pages", keywords: "spending", run: () => go("expenses", t.id) })),
     ...(p.accounts.length > 1 ? [
       { label: "Show all accounts", group: "Accounts", run: () => p.setAccountFilter("all") },
       ...p.accounts.map((a) => ({ label: `Show ${a}`, group: "Accounts", run: () => p.setAccountFilter(a) })),
     ] : []),
     ...actions,
-  ], [actions, p, setView]);
+  ], [actions, p, setView, go]);
 
   const paletteHoldings = useMemo(() => p.enriched.map((h) => ({ ...h, open: () => openHolding(h) })), [p.enriched, openHolding]);
 
@@ -146,15 +187,17 @@ export default function App() {
                 trigger={({ toggle, open }) => (
                   <button className="btn btn-ghost icon-btn" onClick={toggle} aria-expanded={open} aria-label="More actions"><MoreHorizontal size={16} /></button>
                 )}
-                items={[actions[0], actions[1], "-", actions[2], actions[3], "-", actions[4], actions[5], actions[7]]}
+                items={[actions[0], actions[1], actions[3], "-", actions[2], "-", actions[4], actions[5], actions[7]]}
               />
             </div>
           </div>
         </header>
 
         <main className="v2-main" key={settingsVersion}>
-          {view === "overview" && <Overview p={p} onOpenHolding={openHolding} onGoHoldings={() => setView("holdings")} onImport={() => p.setModal("import")} />}
+          {view === "overview" && <Overview p={p} ex={ex} holdingsValue={holdingsValue} onOpenHolding={openHolding} onGoHoldings={() => setView("holdings")}
+            onGoExpenses={() => go("expenses", "month")} onImport={() => p.setModal("import")} />}
           {view === "holdings" && <Holdings p={p} onOpenHolding={openHolding} onAdd={() => p.setModal("add")} />}
+          {view === "expenses" && <Expenses x={ex} sub={expSub} setSub={setExpSub} onImport={() => setStmtOpen(true)} onToast={toast} />}
           {view === "analysis" && (
             <div style={{ display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)" }}>
               <div>
@@ -193,6 +236,9 @@ export default function App() {
 
         {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)}
           onSaved={() => { setSettingsOpen(false); setSettingsVersion((v) => v + 1); p.setToastExiting(false); p.setToast({ type: "ok", msg: "Settings saved" }); }} />}
+
+        {stmtOpen && <ImportStatementModal x={ex} onClose={() => setStmtOpen(false)}
+          onDone={(added, review) => { setStmtOpen(false); toast(`Imported ${added} transaction${added === 1 ? "" : "s"}${review ? `, ${review} need a category` : ""}`); go("expenses", review ? "transactions" : "month"); }} />}
 
         <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} holdings={paletteHoldings} commands={commands} />
 

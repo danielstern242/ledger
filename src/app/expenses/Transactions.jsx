@@ -1,0 +1,210 @@
+import { useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Check, ListFilter, MessageSquare, Search, Sparkles, Split } from "lucide-react";
+import { CATEGORIES, categoryColor } from "../../lib/expenses/engine.js";
+import { monthLabel } from "../../lib/expenses/stats.js";
+import { Drawer, Money, Seg, SectionHead, money, usePrivacy } from "../ui.jsx";
+import { TxnPanel } from "./TxnPanel.jsx";
+import { RulesPanel } from "./RulesPanel.jsx";
+import { askAI, useAIStatus } from "./AskBox.jsx";
+
+const KINDS = [
+  { id: "all", label: "All" }, { id: "spending", label: "Spending" }, { id: "income", label: "Income" },
+  { id: "investment", label: "Investing" }, { id: "in", label: "Other money in" },
+];
+const kindOf = (type) => (type === "expense" || type === "refund" ? "spending" : type === "income" ? "income" : type === "investment" ? "investment" : "in");
+const fmtDay = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const PAGE = 150;
+
+export function Transactions({ x, month, onToast }) {
+  const hidden = usePrivacy();
+  const [q, setQ] = useState("");
+  const [m, setM] = useState(month || "all");
+  const [cat, setCat] = useState("all");
+  const [kind, setKind] = useState("all");
+  const [sort, setSort] = useState({ key: "date", dir: "desc" });
+  const [limit, setLimit] = useState(PAGE);
+  const [openId, setOpenId] = useState(null);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [offer, setOffer] = useState(null); // pending "make it a rule?"
+
+  // One row per transaction (split parts rolled back together)
+  const byId = useMemo(() => {
+    const map = new Map();
+    for (const r of x.rows) if (!map.has(r.t.id)) map.set(r.t.id, r);
+    return map;
+  }, [x.rows]);
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    let out = [...byId.values()].filter((r) =>
+      (m === "all" || r.month === m) && (cat === "all" || r.t.category === cat || r.t.splits?.some((p) => p.category === cat)) &&
+      (kind === "all" || kindOf(r.type) === kind) &&
+      (!s || r.name.toLowerCase().includes(s) || r.t.description.toLowerCase().includes(s) || (r.t.notes || "").toLowerCase().includes(s) || String(Math.abs(r.t.amount)).includes(s)));
+    const dir = sort.dir === "asc" ? 1 : -1;
+    out.sort((a, b) => (sort.key === "amount" ? (Math.abs(a.t.amount) - Math.abs(b.t.amount)) : a.t.date.localeCompare(b.t.date)) * dir);
+    return out;
+  }, [byId, q, m, cat, kind, sort]);
+  const review = useMemo(() => [...byId.values()].filter((r) => r.t.needsReview).sort((a, b) => b.t.date.localeCompare(a.t.date)), [byId]);
+  const total = list.reduce((s, r) => s + (kindOf(r.type) === "spending" ? (r.type === "refund" ? -1 : 1) * Math.abs(r.t.amount) : 0), 0);
+
+  const changeCategory = (id, c) => {
+    const suggestion = x.setCategory(id, c);
+    setOffer(suggestion && suggestion.count > 1 ? suggestion : suggestion ? { ...suggestion, quiet: true } : null);
+  };
+  const open = openId ? byId.get(openId) : null;
+  const toggleSort = (key) => setSort((s) => ({ key, dir: s.key === key && s.dir === "desc" ? "asc" : "desc" }));
+  const arrow = (k) => (sort.key === k ? (sort.dir === "asc" ? <ArrowUp size={11} /> : <ArrowDown size={11} />) : null);
+
+  return (
+    <div style={{ display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)" }}>
+      {review.length > 0 && <ReviewQueue x={x} review={review} onChange={changeCategory} onToast={onToast} />}
+
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, background: "var(--panel)", border: "1px solid var(--rule-strong)",
+          borderRadius: 7, padding: "0 10px", flex: "1 1 220px", maxWidth: 300 }}>
+          <Search size={14} style={{ color: "var(--text-4)" }} />
+          <input value={q} onChange={(e) => { setQ(e.target.value); setLimit(PAGE); }} placeholder="Search merchant, note or amount"
+            aria-label="Search transactions" style={{ border: 0, background: "transparent", padding: "7px 0", flex: 1 }} />
+        </label>
+        <select value={m} onChange={(e) => { setM(e.target.value); setLimit(PAGE); }} aria-label="Month" style={{ padding: "7px 8px" }}>
+          <option value="all">All months</option>
+          {[...x.months].reverse().map((mo) => <option key={mo} value={mo}>{monthLabel(mo)}</option>)}
+        </select>
+        <select value={cat} onChange={(e) => { setCat(e.target.value); setLimit(PAGE); }} aria-label="Category" style={{ padding: "7px 8px" }}>
+          <option value="all">All categories</option>
+          {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <Seg label="Kind" options={KINDS} value={kind} onChange={(k) => { setKind(k); setLimit(PAGE); }} />
+        <button className="btn btn-ghost" style={{ marginLeft: "auto" }} onClick={() => setRulesOpen(true)}><ListFilter size={14} /> Rules ({x.rules.length})</button>
+      </div>
+
+      <div style={{ fontSize: 13, color: "var(--text-3)" }}>
+        {list.length.toLocaleString()} transaction{list.length === 1 ? "" : "s"}
+        {(kind === "all" || kind === "spending") && total > 0 && <>, <Money value={total} /> spent</>}
+      </div>
+
+      <div className="panel" style={{ overflowX: "auto" }}>
+        <table className="v2-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, minWidth: 720 }}>
+          <thead>
+            <tr>
+              <th style={{ textAlign: "left", width: 90 }}><button className="v2-th" onClick={() => toggleSort("date")}>Date {arrow("date")}</button></th>
+              <th style={{ textAlign: "left" }}>Merchant</th>
+              <th style={{ textAlign: "left", width: 170 }}>Category</th>
+              <th style={{ textAlign: "left", width: 90 }}>Account</th>
+              <th style={{ width: 120 }}><button className="v2-th" onClick={() => toggleSort("amount")}>Amount {arrow("amount")}</button></th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.slice(0, limit).map((r) => {
+              const out = r.t.amount < 0;
+              return (
+                <tr key={r.t.id} onClick={() => setOpenId(r.t.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setOpenId(r.t.id)}>
+                  <td style={{ textAlign: "left", color: "var(--text-3)" }}>
+                    {fmtDay(r.t.date)}
+                    {r.t.month && <div style={{ fontSize: 11.5, color: "var(--text-4)" }}>in {monthLabel(r.t.month, { month: "short" })}</div>}
+                  </td>
+                  <td style={{ textAlign: "left", whiteSpace: "normal" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      {r.name}
+                      {r.t.notes && <MessageSquare size={12} style={{ color: "var(--text-4)" }} aria-label="Has a note" />}
+                      {r.t.splits?.length > 0 && <Split size={12} style={{ color: "var(--text-4)" }} aria-label="Split" />}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: "var(--text-4)", maxWidth: 360, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.t.description}</div>
+                  </td>
+                  <td style={{ textAlign: "left" }} onClick={(e) => e.stopPropagation()}>
+                    <CategorySelect value={r.t.category} onChange={(c) => changeCategory(r.t.id, c)} />
+                  </td>
+                  <td style={{ textAlign: "left", color: "var(--text-3)", fontSize: 12.5 }}>{r.t.account || (r.t.source === "credit" ? "Card" : "Checking")}</td>
+                  <td>
+                    <span className={`fig ${out ? "" : "up"}`}>{money(Math.abs(r.t.amount) * (out ? 1 : 1), { hidden, signed: !out })}</span>
+                    {r.shared && <div style={{ fontSize: 11.5, color: "var(--text-3)" }}>your share {money(r.shared.yours, { hidden })}</div>}
+                  </td>
+                </tr>
+              );
+            })}
+            {!list.length && <tr><td colSpan={5} style={{ textAlign: "center", padding: 32, color: "var(--text-3)" }}>No transactions match these filters.</td></tr>}
+          </tbody>
+        </table>
+        {list.length > limit && (
+          <div style={{ padding: 12, textAlign: "center", borderTop: "1px solid var(--rule)" }}>
+            <button className="btn" onClick={() => setLimit((l) => l + PAGE)}>Show {Math.min(PAGE, list.length - limit)} more</button>
+          </div>
+        )}
+      </div>
+
+      {offer && !offer.quiet && (
+        <div role="status" style={{ position: "fixed", bottom: 24, left: "50%", transform: "translateX(-50%)", zIndex: 65,
+          background: "var(--panel)", border: "1px solid var(--rule-strong)", borderRadius: 10, padding: "12px 14px",
+          boxShadow: "0 12px 32px var(--shadow)", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", maxWidth: "92vw" }}>
+          <span style={{ fontSize: 13.5 }}>
+            Always categorize <strong>{x.merchants[offer.merchant] || offer.merchant}</strong> as {offer.category}?
+            <span style={{ color: "var(--text-3)" }}> Covers {offer.count} transactions and future imports{offer.replaces ? `, replacing the ${offer.replaces} rule` : ""}.</span>
+          </span>
+          <button className="btn btn-primary" onClick={() => { x.makeRule(offer.merchant, offer.category); setOffer(null); onToast?.(`Rule saved: ${offer.merchant} → ${offer.category}`); }}>Make it a rule</button>
+          <button className="btn btn-ghost" onClick={() => setOffer(null)}>Just this one</button>
+        </div>
+      )}
+
+      <Drawer open={!!open} onClose={() => setOpenId(null)} label="Transaction details">
+        {open && <TxnPanel x={x} r={open} onCategory={(c) => changeCategory(open.t.id, c)} />}
+      </Drawer>
+      <Drawer open={rulesOpen} onClose={() => setRulesOpen(false)} width={560} label="Categorization rules">
+        {rulesOpen && <RulesPanel x={x} />}
+      </Drawer>
+    </div>
+  );
+}
+
+export function CategorySelect({ value, onChange, ...rest }) {
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+      <span aria-hidden style={{ width: 8, height: 8, borderRadius: 2, background: categoryColor(value), flexShrink: 0 }} />
+      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Category" {...rest}
+        style={{ border: 0, background: "transparent", padding: "3px 2px", fontSize: 13.5, cursor: "pointer", maxWidth: 150 }}>
+        {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+      </select>
+    </span>
+  );
+}
+
+function ReviewQueue({ x, review, onChange, onToast }) {
+  const ai = useAIStatus();
+  const [busy, setBusy] = useState(false);
+  const [suggest, setSuggest] = useState({}); // id → category
+  const runAI = async () => {
+    setBusy(true);
+    try {
+      const items = review.slice(0, 60).map((r) => ({ id: r.t.id, merchant: r.name, description: r.t.description, amount: r.t.amount }));
+      const text = await askAI({
+        system: `You categorize personal bank and card transactions. Categories: ${CATEGORIES.join(", ")}. Reply with only a JSON object mapping each id to one category. Use Other only when nothing fits.`,
+        messages: [{ role: "user", content: JSON.stringify(items) }], maxTokens: 3000,
+      });
+      const json = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+      setSuggest(Object.fromEntries(Object.entries(json).filter(([, c]) => CATEGORIES.includes(c) && c !== "Other")));
+    } catch (e) { onToast?.(`Couldn't get suggestions: ${e.message}`, "err"); }
+    setBusy(false);
+  };
+  const acceptAll = () => {
+    Object.entries(suggest).forEach(([id, c]) => x.setCategory(id, c));
+    onToast?.(`Categorized ${Object.keys(suggest).length} transactions`);
+    setSuggest({});
+  };
+  return (
+    <section className="panel" style={{ padding: 18, borderColor: "var(--accent-bd)" }}>
+      <SectionHead title={`Needs a category (${review.length})`} sub="These didn't match any rule. Pick a category; you'll be offered a rule for the merchant.">
+        {ai.enabled && <button className="btn" onClick={runAI} disabled={busy}><Sparkles size={14} /> {busy ? "Thinking" : "Suggest categories"}</button>}
+        {Object.keys(suggest).length > 0 && <button className="btn btn-primary" onClick={acceptAll}><Check size={14} /> Accept {Object.keys(suggest).length} suggestions</button>}
+      </SectionHead>
+      <div style={{ display: "grid", gap: 2, maxHeight: 320, overflowY: "auto" }}>
+        {review.slice(0, 50).map((r) => (
+          <div key={r.t.id} style={{ display: "grid", gridTemplateColumns: "70px minmax(0,1fr) 90px auto auto", gap: 12, alignItems: "center", padding: "6px 4px", borderTop: "1px solid var(--rule)" }}>
+            <span style={{ color: "var(--text-3)", fontSize: 12.5 }}>{fmtDay(r.t.date)}</span>
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name} <span style={{ color: "var(--text-4)", fontSize: 12 }}>{r.t.description}</span></span>
+            <span style={{ textAlign: "right" }}><Money value={Math.abs(r.t.amount)} /></span>
+            <CategorySelect value={suggest[r.t.id] || r.t.category} onChange={(c) => onChange(r.t.id, c)} />
+            <button className="btn btn-ghost" onClick={() => x.updateTxn(r.t.id, { needsReview: undefined })}>Skip</button>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}

@@ -229,44 +229,6 @@ export function usePortfolio() {
     setToastExiting(false); setToast({type:"ok",msg:"CSV exported"});
   };
 
-  const handleExportForMoneyQuest = () => {
-    const snapshot = {
-      _format: "money-quest-portfolio-v1",
-      exportedAt: new Date().toISOString(),
-      account: {
-        name: "ML Brokerage",
-        type: "brokerage",
-      },
-      summary: {
-        totalValue: parseFloat(totals.value.toFixed(2)),
-        totalCost:  parseFloat(totals.cost.toFixed(2)),
-        totalGain:  parseFloat(totals.gain.toFixed(2)),
-        gainPct:    parseFloat(totals.gainPct.toFixed(2)),
-        cash:       0,
-        totalWithCash: parseFloat(totals.value.toFixed(2)),
-      },
-      holdings: enriched.map(h => ({
-        ticker:    h.ticker,
-        name:      h.name || "",
-        sector:    h.sector || "",
-        shares:    h.shares,
-        costBasis: h.costBasis,
-        costTotal: parseFloat(h.costTotal.toFixed(2)),
-        price:     h.price,
-        value:     parseFloat(h.value.toFixed(2)),
-        gain:      parseFloat(h.gain.toFixed(2)),
-        gainPct:   parseFloat(h.gainPct.toFixed(2)),
-      })),
-    };
-    const json = JSON.stringify(snapshot, null, 2);
-    const url = URL.createObjectURL(new Blob([json], {type:"application/json"}));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `money-quest-portfolio-${new Date().toISOString().slice(0,10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setToastExiting(false); setToast({type:"ok", msg:"Exported for CFO Dashboard ✓"});
-  };
 
   // Fill in sector (and name, if missing) from Yahoo for the given tickers
   async function fillProfiles(tickers) {
@@ -301,6 +263,6 @@ export function usePortfolio() {
   };
 
   return {
-    accountFilter, accounts, activeEnriched, currentAccount, enriched, excludedIds, fileMtime, fileSync, fillProfiles, filter, filtered, gainLossData, handleDelete, handleExport, handleExportForMoneyQuest, handleImport, handleRefresh, handleSave, handleToggleExclude, handleUpdatePurchaseDates, holdings, lastRefreshedAt, loaded, marketOpen, modal, refreshing, scoped, sectorData, selected, setAccountFilter, setExcludedIds, setFileSync, setFilter, setHoldings, setLastRefreshedAt, setLoaded, setModal, setRefreshing, setSelected, setSortDir, setSortKey, setTheme, setTick, setToast, setToastExiting, setView, sortDir, sortKey, syncedKey, theme, tick, toast, toastExiting, toggleSort, totals, view,
+    accountFilter, accounts, activeEnriched, currentAccount, enriched, excludedIds, fileMtime, fileSync, fillProfiles, filter, filtered, gainLossData, handleDelete, handleExport, handleImport, handleRefresh, handleSave, handleToggleExclude, handleUpdatePurchaseDates, holdings, lastRefreshedAt, loaded, marketOpen, modal, refreshing, scoped, sectorData, selected, setAccountFilter, setExcludedIds, setFileSync, setFilter, setHoldings, setLastRefreshedAt, setLoaded, setModal, setRefreshing, setSelected, setSortDir, setSortKey, setTheme, setTick, setToast, setToastExiting, setView, sortDir, sortKey, syncedKey, theme, tick, toast, toastExiting, toggleSort, totals, view,
   };
 }

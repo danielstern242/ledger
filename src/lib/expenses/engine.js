@@ -1,0 +1,251 @@
+// ─── Expense engine ───────────────────────────────────────────────────────────
+// Categorization, merchant cleanup and transaction typing, ported from the Money
+// Quest dashboard so existing data categorizes exactly as before.
+//
+// Stored transaction shape (data/expenses/transactions.json):
+//   { id, date: "YYYY-MM-DD", month?: "YYYY-MM" (shown in another month),
+//     description, amount (negative = money out), source: "checking"|"credit"|"savings",
+//     account?, category, locked?: true (set by you, rules don't change it),
+//     needsReview?: true, notes?, splits?: [{ category, amount }] }
+// Type (expense / income / investment / reimbursement) is derived, never stored.
+
+// Category order matters: the first eight get the fixed chart colors.
+export const CATEGORIES = [
+  "Rent", "Groceries", "Dining", "Transport", "Shopping", "Subscriptions", "Entertainment", "Health",
+  "Utilities", "Insurance", "Fitness", "Cash/ATM", "Peer Payments", "Other",
+  "Investments", "Income", "Reimbursement",
+];
+// Categories that count as spending
+export const SPEND_CATEGORIES = CATEGORIES.filter((c) => !["Investments", "Income", "Reimbursement"].includes(c));
+export const categoryColor = (c) => {
+  const i = CATEGORIES.indexOf(c);
+  if (c === "Investments") return "var(--accent)";
+  if (c === "Income") return "var(--up)";
+  return i >= 0 && i < 8 ? `var(--cat-${i + 1})` : "var(--cat-other)";
+};
+
+export const RULES = [
+  { cat:'TRANSFER', p:['ONLINE BANKING PAYMENT TO CRD','MOBILE BANKING PAYMENT TO CRD','PAYMENT FROM CHK','PAYMENT FROM SAV','ONLINE PAYMENT FROM CHK','ONLINE PAYMENT FROM SAV','ONLINE BANKING TRANSFER FROM CHK','ONLINE BANKING TRANSFER FROM SAV','ONLINE BANKING TRANSFER TO CHK','ONLINE BANKING TRANSFER TO SAV','BANKCARD PAYMENT','CREDIT CARD PAYMENT','BANK OF AMERICA PAYMENT','AUTOPAY PAYMENT','ONLINE BILL PAYMENT','BANK DEBIT CARD PAYMENT'] },
+  { cat:'Income', p:['DES:PAYROLL','BKOFAMERICA MOBILE','PREFERRED REWARDS-ATM OPER REBATE','VENMO DES:CASHOUT'] },
+  { cat:'Fitness', p:['EQUINOX','VOLO*','VOLOSPORTS','SPORTS BASEMENT','BIG 5 SPORTING','SPORT CLIPS','BEAR VALLEY','BEAR VALLEY - RETAIL'] },
+  { cat:'Groceries', p:["TRADER JOE","NICK'S SUPER MARKET","NICK S SUPER MARKET","WHOLE FOODS","WHOLEFDS","SAFEWAY","SPROUTS","GROCERY","SUPERMARKET","SMART & FINAL","COSTCO WHSE","LUCKY STORES","POLK STREET MARKET","UNION STREET PRODUCE","FALLETTI FOODS","SIERRA HILLS MARKET","EDDYS MARKET","LUKE'S LOCAL","COIT LIQUORS","7-ELEVEN"] },
+  { cat:'Dining', p:['DD *DOORDASH','DOORDASH','UBER EATS','UBEREATS','GRUBHUB','SHAKE SHACK','MCDONALD','CHIPOTLE','STARBUCKS','SAN TUNG','CRUMBS','CILANTRO SF','KATSUYA','KINGBOB','BIRD HAYES','YO TAMBIEN','CAFFE CAPRICCIO','ARMK ','TST* ','IN-N-OUT','IN-N-OUTFISHERMAN','IT\'SUGAR','PRIMOS PIZZERIA','ZUNI CAFE','LEOS TACOS','POKE ORIGIN','ALIMENTO','ALAMO DRAFTHOUSE','DANNY COYLE','BUS STOP','LSU SWEETIES','NORTH BEACH CANTINA','FIDDLE FIG','FIOR DITALIA','PAULAS CAFE','GIOVANNI ITALIAN','MARA\'S ITALIAN','BOARDROOM','FLYWHEEL COFFEE','TRAD\'R SAM','PROTOCOL SF','DISPATCHING IT','RESTAURANT','TAQUERIA','CANTINA','RAMEN','SUSHI','PIZZA','COFFEE','CAFFE','CAFE ','KITCHEN','GRILL','DINER','BRUNCH','EATERY','BAKERY','BURGER','TACOS','STEAKHOUSE','BREWERY','TAVERN','BOBA','PUB '] },
+  { cat:'Transport', p:['LYFT *','PAYPAL *UBER','CLIPPER TRANSIT','SFMTA','TCB*MTA','SF MTA','ARCO#','ARCO #','SHELL OIL','CHEVRON','EXXON','BART ','CALTRAIN','PARKING','METER','LAZ PARKING','METROPOLIS PARKING','76 - FISHERMANS','COLE HARDWARE'] },
+  { cat:'Entertainment', p:['PLAYSTATION','XBOX','MICROSOFT*REALMS','STEAM ','NETFLIX','SPOTIFY','HULU','DISNEY+','PRIME VIDEO','ORACLE PARK','TICKETMASTER','STUBHUB','AMC ','FANDANGO','GAMING','TWITCH','SF BALLET','CHASE CENTER','FS *SUPERCELLSTORE','NINTENDO'] },
+  { cat:'Subscriptions', p:['APPLE.COM/BILL','CLAUDE.AI','ANTHROPIC','AMAZON PRIME','MICROSOFT*','GOOGLE ONE','DROPBOX','ADOBE','NOTION','SLACK ','OPENAI','CHATGPT','SHOTGUN*'] },
+  { cat:'Shopping', p:['AMAZON','AMZN.COM','WALMART','TARGET','BEST BUY','PAYRANGE','EBAY','ETSY','HOMEDEPOT','HOME DEPOT','RUGS.COM','DOLCEVITA','MARINE LAYER','LISA SAYS GAH','NIKE','FLAX ART','ABLE SCREENING'] },
+  { cat:'Health', p:['WALGREENS','CVS ','PHARMACY','MEDICAL','DOCTOR','DENTAL','CLINIC','HOSPITAL','OPTOMETRY','VISION'] },
+  { cat:'Utilities', p:['PG&E','PG&E/EZ-PAY','COMCAST','XFINITY','CABLE SVCS','AT&T','VERIZON','SPECTRUM','WATER DEPT','GARBAGE'] },
+  { cat:'Insurance', p:['GEICO','ALLSTATE','STATE FARM','PROGRESSIVE','INSURANCE'] },
+  { cat:'Investments', p:['ONLINE BANKING TRANSFER TO BRK','AMERICAN FUNDS','DES:INVESTMENT','FIDELITY','VANGUARD','SCHWAB','CHARLES SCHWAB','TD AMERITRADE','AMERITRADE','ETRADE','E*TRADE','BETTERMENT','WEALTHFRONT','ACORNS','STASH ','M1 FINANCE','WEBULL','ROBINHOOD','COINBASE','KRAKEN','GEMINI ','BINANCE','BROKERAGE','INVESTMENT TRANSFER','GOLDMAN SACHS BA'] },
+  { cat:'Cash/ATM', p:['WITHDRWL','NW40659','PAI ATM'] },
+  { cat:'Peer Payments', p:['VENMO *','ZELLE PAYMENT TO','CASHAPP'] },
+];
+
+// Money Quest called this category "Rent Reimbursement"; Ledger generalizes it.
+export const LEGACY_CATEGORY = { "Rent Reimbursement": "Reimbursement", Transfer: null };
+
+export const normDesc = (desc) => (desc || "").trim().toUpperCase().replace(/\s+/g, " ");
+
+const US_STATES = new Set(['AL','AK','AZ','AR','CA','CO','CT','DE','FL','GA','HI','ID','IL','IN','IA','KS','KY','LA','ME','MD','MA','MI','MN','MS','MO','MT','NE','NV','NH','NJ','NM','NY','NC','ND','OH','OK','OR','PA','RI','SC','SD','TN','TX','UT','VT','VA','WA','WV','WI','WY','DC']);
+// Multi-word city helpers: after dropping the city's last word, keep dropping while the
+// trailing token is a common city first-word, or the word we just dropped is a common
+// city second-word (CITY/PARK/VALLEY…).
+const CITY_PREFIX = new Set(['SAN','LOS','NEW','EL','LA','SANTA','SOUTH','NORTH','EAST','WEST','FORT','SAINT','ST','MOUNT','LAKE','DALY','REDWOOD','MENLO','BEAR','WALNUT']);
+const CITY_SUFFIX = new Set(['CITY','PARK','BEACH','VALLEY','HILLS','HEIGHTS','CREEK','RANCH','GROVE','SPRINGS']);
+// High-variance brands whose descriptions differ per order/ride — collapse to one merchant.
+// Checked in order; more specific entries first (UBER EATS before PAYPAL *UBER).
+const BRAND_COLLAPSE = [
+  ['UBER EATS','UBER EATS'],['UBEREATS','UBER EATS'],['DOORDASH','DOORDASH'],['GRUBHUB','GRUBHUB'],
+  ['PAYPAL *UBER','UBER'],['LYFT','LYFT'],['VENMO','VENMO'],
+  ['AMAZON PRIME','AMAZON PRIME'],['AMZN.COM','AMAZON'],
+  ['APPLE.COM/BILL','APPLE.COM/BILL'],['PLAYSTATION','PLAYSTATION'],
+  ['CLAUDE.AI','ANTHROPIC'],['ANTHROPIC','ANTHROPIC'],['OPENAI','OPENAI'],
+  ['CLIPPER TRANSIT','CLIPPER TRANSIT'],['GEICO','GEICO'],
+];
+// Payment-processor / storefront prefixes that precede the real merchant name.
+const PROCESSOR_PREFIXES = ['TST* ','TST*','SQ *','SQU*','SP ','DD *','PAYPAL *','PP*','FS *','EB *','GOOGLE *','APF*','REC* ','REC*','ARMK '];
+
+const _merchantCache = new Map();
+export function normalizeMerchant(desc){
+  if (_merchantCache.has(desc)) return _merchantCache.get(desc);
+  let s = normDesc(desc);
+  const original = s;
+  // Zelle: keep direction + counterparty, drop the free-text memo and confirmation code
+  if (s.startsWith('ZELLE PAYMENT')) {
+    s = s.replace(/ CONF#.*$/,'').replace(/ FOR .*$/,'');
+  }
+  // Structural cuts — ACH metadata, confirmation codes, checking-account purchase suffixes
+  s = s.replace(/ DES:.*$/,'')
+       .replace(/ CONFIRMATION#.*$/,'')
+       .replace(/ CONF#.*$/,'')
+       .replace(/ \d{2}\/\d{2} (PURCHASE|PMNT SENT|PMNT RCVD|RECURRING|DEPOSIT).*$/,'');
+  // Brand collapse (checked against the structurally-cut string)
+  for (const [pat, name] of BRAND_COLLAPSE) {
+    if (s.includes(pat)) { _merchantCache.set(desc, name); return name; }
+  }
+  // Processor prefixes
+  for (const p of PROCESSOR_PREFIXES) {
+    if (s.startsWith(p)) { s = s.slice(p.length).trim(); break; }
+  }
+  // Token pass: drop phone numbers, dates, store numbers, masked IDs, long digit runs
+  let phoneSeen = false;
+  let tokens = s.split(' ').filter(tok => {
+    if (/^[\dX]{3}-[\dX-]{4,}$/.test(tok)) { phoneSeen = true; return false; } // 800-555-0100, XXX-XX12345
+    if (/^\d{2}\/\d{2}(\/\d{2,4})?$/.test(tok)) return false;                  // dates: 04/17
+    if (/^#?[X\d]*\d{3,}[X\d]*[A-Z]?$/.test(tok)) return false;                // store/ref nums: #019, 00009498, 1260A
+    return tok !== '';
+  });
+  // Domain tokens are location-independent noise unless they ARE the merchant (first token)
+  tokens = tokens.filter((tok, i) => i === 0 || !/\.(COM|NET|IO|US|LIVE|ORG)\b/.test(tok));
+  // Trailing state + city strip. When a phone number preceded the state there is usually NO
+  // city in the description ("LISA SAYS GAH 141-5757… CA") — dropping a "city word" there
+  // would eat part of the brand, so city removal is skipped in that case.
+  if (tokens.length > 1) {
+    const last = tokens[tokens.length - 1];
+    let droppedCityWord = null;
+    if (US_STATES.has(last)) {                       // "… DUBLIN CA"
+      tokens.pop();
+      if (!phoneSeen && tokens.length > 1) droppedCityWord = tokens.pop(); // drop city's last word
+    } else if (/^[A-Z.]{3,}[A-Z]{2}$/.test(last) && US_STATES.has(last.slice(-2)) && last.length >= 5) {
+      tokens.pop();                                   // glued "FRANCISCOCA" → city word + state
+      droppedCityWord = last.slice(0, -2);
+    }
+    let guard = 0;
+    while (droppedCityWord && tokens.length > 1 && guard++ < 3) {
+      const t = tokens[tokens.length - 1];
+      if (CITY_PREFIX.has(t) || CITY_SUFFIX.has(droppedCityWord)) { droppedCityWord = tokens.pop(); }
+      else break;
+    }
+  }
+  // Cleanup: strip leftover separators, drop a bare .COM/.NET suffix so "TARGET.COM"
+  // groups with "TARGET" (paths like APPLE.COM/BILL are left intact), collapse, cap length
+  let out = tokens.join(' ').replace(/[\s\-*,]+$/,'').replace(/^[\s\-*,]+/,'').trim().slice(0, 40).trim();
+  if (/\.(COM|NET|ORG|IO|US|LIVE)$/.test(out) && out.replace(/\.(COM|NET|ORG|IO|US|LIVE)$/,'').length >= 3) {
+    out = out.replace(/\.(COM|NET|ORG|IO|US|LIVE)$/,'');
+  }
+  if (out.length < 3) out = original.slice(0, 40).trim(); // fallback: never return an empty/degenerate merchant
+  _merchantCache.set(desc, out);
+  return out;
+}
+// Canonical merchant for a transaction (computed once, persisted with the txn).
+
+// Your rules (data/expenses/rules.json): [{ p, cat, exact?, enabled? }].
+// Exact rules match the cleaned-up merchant; others match a substring of the description.
+export function matchUserRule(desc, rules) {
+  let merch = null;
+  for (const r of rules || []) {
+    if (!r.p || r.enabled === false) continue;
+    if (r.exact) {
+      if (merch === null) merch = normalizeMerchant(desc);
+      if (merch === r.p) return r.cat;
+    } else if (normDesc(desc).includes(r.p)) return r.cat;
+  }
+  return null;
+}
+
+// Category for a description. Order: transfers (always excluded), your rules,
+// built-in rules, then the rent / reimbursement keywords from your profile.
+export function categorize(desc, rules, profile = {}) {
+  const up = (desc || "").toUpperCase();
+  const transfer = RULES.find((r) => r.cat === "TRANSFER");
+  if (transfer.p.some((p) => up.includes(p.toUpperCase()))) return "TRANSFER";
+  const mine = matchUserRule(desc, rules);
+  if (mine) return LEGACY_CATEGORY[mine] === undefined ? mine : LEGACY_CATEGORY[mine] || "Other";
+  for (const r of RULES) if (r.cat !== "TRANSFER" && r.p.some((p) => up.includes(p.toUpperCase()))) return r.cat;
+  const kw = (k) => (k || "").trim().toUpperCase();
+  if (kw(profile.reimbursementKeyword) && up.includes(kw(profile.reimbursementKeyword))) return "Reimbursement";
+  if (kw(profile.rentKeyword) && up.includes(kw(profile.rentKeyword))) return "Rent";
+  return "Other";
+}
+
+const incomeKeywords = (profile) =>
+  (profile.incomeKeywords || "").split(",").map((k) => k.trim().toUpperCase()).filter(Boolean);
+
+// expense | income | investment | reimbursement | refund | inflow
+//   refund: money back on a card; reduces that category's spending
+//   inflow: other deposits (Zelle from friends, rebates); neither income nor spending
+export function txnType(t, profile = {}) {
+  const c = t.category;
+  if (c === "Investments") return "investment";
+  if (c === "Reimbursement") return "reimbursement";
+  if (c === "Income") return "income";
+  if (t.amount < 0) return "expense";
+  if (t.source === "credit") return "refund";
+  const up = (t.description || "").toUpperCase();
+  return incomeKeywords(profile).some((k) => up.includes(k)) ? "income" : "inflow";
+}
+
+// Card payments and account-to-account moves are left out entirely at import.
+export const isTransfer = (desc, amount, source, rules, profile) =>
+  categorize(desc, rules, profile) === "TRANSFER" || (source === "credit" && amount > 0 && /PAYMENT|THANK YOU/i.test(desc || ""));
+
+// Re-run categorization on everything you haven't set by hand. Returns a new array.
+export function recategorize(txns, rules, profile) {
+  return txns.map((t) => {
+    if (t.locked) return t;
+    const cat = categorize(t.description, rules, profile);
+    if (cat === "TRANSFER" || cat === t.category) return t;
+    return { ...t, category: cat, needsReview: cat === "Other" ? t.needsReview : undefined };
+  });
+}
+
+// Pair reimbursements (e.g. a roommate's Zelle for their share) with the expense they
+// pay back, within 21 days. A reimbursement offsets the matching category's spending;
+// paired with a specific charge it reduces that charge to your share. Returns Map id → share.
+const PAIR_WINDOW_DAYS = 21;
+export function pairReimbursements(txns, typed) {
+  const share = new Map(), absorbed = new Set();
+  const day = (d) => new Date(d + "T12:00:00").getTime() / 86400000;
+  const reimbs = typed.filter((x) => x.type === "reimbursement").sort((a, b) => a.t.date.localeCompare(b.t.date));
+  const targets = typed.filter((x) => x.type === "expense" && Math.abs(x.t.amount) > 0).sort((a, b) => a.t.date.localeCompare(b.t.date));
+  for (const r of reimbs) {
+    const amt = Math.abs(r.t.amount);
+    let best = null, bestDiff = Infinity;
+    for (const e of targets) {
+      if (share.has(e.t.id)) continue;
+      if (r.t.pairWith ? e.t.id !== r.t.pairWith : e.t.category !== "Rent") continue; // auto-pairing only for rent
+      const gross = Math.abs(e.t.amount);
+      if (amt >= gross || amt < gross * 0.2) continue;
+      const diff = Math.abs(day(r.t.date) - day(e.t.date));
+      if (diff <= PAIR_WINDOW_DAYS && diff < bestDiff) { best = e; bestDiff = diff; }
+    }
+    if (best) { share.set(best.t.id, +(Math.abs(best.t.amount) - amt).toFixed(2)); absorbed.add(r.t.id); }
+  }
+  return { share, absorbed };
+}
+
+// Display month for a transaction (respects "show in another month")
+export const monthOf = (t) => t.month || t.date.slice(0, 7);
+
+// Everything the views need, computed once per change:
+// [{ t, type, amount (positive spend/income), month, merchant, category }]
+// Splits become one row per part. Absorbed reimbursements disappear.
+export function analyze(txns, profile, merchantNames = {}) {
+  const typed = txns.map((t) => ({ t, type: txnType(t, profile) }));
+  const { share, absorbed } = pairReimbursements(txns, typed);
+  const rows = [];
+  for (const { t, type } of typed) {
+    if (absorbed.has(t.id)) continue;
+    const merchant = normalizeMerchant(t.description);
+    const name = merchantNames[merchant] || merchantNames[normDesc(t.description).slice(0, 60)] || prettyMerchant(merchant);
+    const base = { t, type, month: monthOf(t), merchant, name };
+    const gross = Math.abs(t.amount);
+    const amount = share.has(t.id) ? share.get(t.id) : gross;
+    if (t.splits?.length && type === "expense") {
+      const rest = +(amount - t.splits.reduce((s, x) => s + Number(x.amount || 0), 0)).toFixed(2);
+      t.splits.forEach((s, i) => rows.push({ ...base, key: `${t.id}~${i}`, category: s.category, amount: Number(s.amount) }));
+      if (rest > 0.004) rows.push({ ...base, key: `${t.id}~r`, category: t.category, amount: rest });
+    } else {
+      rows.push({ ...base, key: t.id, category: t.category, amount, shared: share.has(t.id) ? { gross, yours: amount } : null });
+    }
+  }
+  return rows;
+}
+
+const SMALL = new Set(["OF", "AND", "THE", "A", "AT", "IN", "FOR", "ON", "TO"]);
+export function prettyMerchant(m) {
+  return (m || "").toLowerCase().split(" ").map((w, i) =>
+    i > 0 && SMALL.has(w.toUpperCase()) ? w : w.replace(/^[a-z]/, (c) => c.toUpperCase())
+  ).join(" ").replace(/'S\b/gi, "'s");
+}

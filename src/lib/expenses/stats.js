@@ -1,0 +1,126 @@
+// ─── Spending calculations shared by the Expenses views ──────────────────────
+// All functions take the rows from analyze() (engine.js).
+import { SPEND_CATEGORIES } from "./engine.js";
+
+export const monthLabel = (m, opts = { month: "long", year: "numeric" }) =>
+  new Date(m + "-15T12:00:00").toLocaleDateString("en-US", opts);
+export const shortMonth = (m) => monthLabel(m, { month: "short" });
+export const addMonths = (m, n) => {
+  const d = new Date(m + "-15T12:00:00"); d.setMonth(d.getMonth() + n);
+  return d.toISOString().slice(0, 7);
+};
+export const daysInMonth = (m) => new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
+export const thisMonth = () => new Date().toLocaleDateString("en-CA").slice(0, 7);
+
+export function monthsWithData(rows) {
+  return [...new Set(rows.map((r) => r.month))].sort();
+}
+export function lastDataDate(rows) {
+  return rows.reduce((mx, r) => (r.t.date > mx ? r.t.date : mx), "");
+}
+
+// Spending by category for a set of rows. Refunds reduce their category; reimbursements
+// that weren't paired with a specific charge reduce Rent (as in Money Quest).
+export function spendByCategory(rows) {
+  const by = {};
+  for (const r of rows) {
+    if (r.type === "expense") by[r.category] = (by[r.category] || 0) + r.amount;
+    else if (r.type === "refund") by[r.category] = (by[r.category] || 0) - r.amount;
+  }
+  for (const r of rows) if (r.type === "reimbursement") by.Rent = Math.max(0, (by.Rent || 0) - r.amount);
+  for (const k of Object.keys(by)) if (by[k] <= 0.004 || !SPEND_CATEGORIES.includes(k)) delete by[k];
+  return by;
+}
+
+export function summarize(rows) {
+  const byCategory = spendByCategory(rows);
+  const spend = Object.values(byCategory).reduce((s, v) => s + v, 0);
+  const income = rows.filter((r) => r.type === "income").reduce((s, r) => s + r.amount, 0);
+  const invested = rows.filter((r) => r.type === "investment").reduce((s, r) => s + r.amount, 0);
+  return { spend, income, invested, saved: income - spend, savingsRate: income > 0 ? ((income - spend) / income) * 100 : null, byCategory };
+}
+
+export const rowsInMonth = (rows, m) => rows.filter((r) => r.month === m);
+
+// Months with data before `month`, most recent first (complete months only)
+export function previousMonths(rows, month, n = 3) {
+  return monthsWithData(rows).filter((m) => m < month).slice(-n).reverse();
+}
+
+// Average of previous months' summaries ("your typical month")
+export function typical(rows, month, n = 3) {
+  const ms = previousMonths(rows, month, n);
+  if (!ms.length) return null;
+  const sums = ms.map((m) => summarize(rowsInMonth(rows, m)));
+  const avg = (f) => sums.reduce((s, x) => s + f(x), 0) / sums.length;
+  const cats = new Set(sums.flatMap((x) => Object.keys(x.byCategory)));
+  return {
+    months: ms,
+    spend: avg((x) => x.spend), income: avg((x) => x.income), invested: avg((x) => x.invested),
+    byCategory: Object.fromEntries([...cats].map((c) => [c, avg((x) => x.byCategory[c] || 0)])),
+  };
+}
+
+// Cumulative spending by day of month: [{ day, value }]
+export function cumulativeByDay(rows, month) {
+  const n = daysInMonth(month), daily = new Array(n + 1).fill(0);
+  const by = rowsInMonth(rows, month);
+  for (const r of by) {
+    const d = r.t.month ? n : Math.min(n, +r.t.date.slice(8, 10)); // moved-in charges land at month end
+    if (r.type === "expense") daily[d] += r.amount;
+    if (r.type === "refund") daily[d] -= r.amount;
+    if (r.type === "reimbursement") daily[d] -= r.amount;
+  }
+  let c = 0;
+  return Array.from({ length: n }, (_, i) => ({ day: i + 1, value: (c += daily[i + 1]) }));
+}
+
+// Median of the previous n months' spending in a category, rounded to $5
+export function suggestedBudget(rows, month, category, n = 3) {
+  const ms = previousMonths(rows, addMonths(month, 1), n);
+  if (!ms.length) return null;
+  const vals = ms.map((m) => spendByCategory(rowsInMonth(rows, m))[category] || 0).sort((a, b) => a - b);
+  const mid = vals.length % 2 ? vals[(vals.length - 1) / 2] : (vals[vals.length / 2 - 1] + vals[vals.length / 2]) / 2;
+  return Math.round(mid / 5) * 5;
+}
+
+// Recurring charges: a merchant charged in at least 3 of the last 6 months with
+// similar amounts. Flags price changes and charges that started recently.
+const RECURRING_CATEGORIES = new Set(["Subscriptions", "Utilities", "Insurance", "Entertainment", "Fitness", "Health", "Other"]);
+export function recurringCharges(rows) {
+  const months = monthsWithData(rows);
+  const window = months.slice(-6);
+  const latest = months[months.length - 1];
+  const byMerchant = new Map();
+  for (const r of rows) {
+    // Bills and subscriptions, not everyday spending that happens to repeat
+    if (r.type !== "expense" || !window.includes(r.month) || !RECURRING_CATEGORIES.has(r.category)) continue;
+    if (!byMerchant.has(r.merchant)) byMerchant.set(r.merchant, []);
+    byMerchant.get(r.merchant).push(r);
+  }
+  const out = [];
+  for (const [merchant, list] of byMerchant) {
+    const perMonth = {};
+    list.forEach((r) => { (perMonth[r.month] ||= []).push(r.amount); });
+    const ms = Object.keys(perMonth).sort();
+    if (ms.length < 3) continue;
+    const amounts = list.map((r) => r.amount).sort((a, b) => a - b);
+    const median = amounts[Math.floor(amounts.length / 2)];
+    // Similar amounts: most charges within 25% of the median, about one charge a month
+    const similar = amounts.filter((a) => Math.abs(a - median) <= median * 0.25).length / amounts.length;
+    const perMonthCount = list.length / ms.length;
+    if (similar < 0.8 || perMonthCount > 2.5) continue;
+    const sorted = [...list].sort((a, b) => a.t.date.localeCompare(b.t.date));
+    const last = sorted[sorted.length - 1], prev = sorted[sorted.length - 2];
+    const typicalCharge = (a) => Math.abs(a - median) <= median * 0.5;
+    const change = prev && typicalCharge(last.amount) && typicalCharge(prev.amount) && Math.abs(last.amount - prev.amount) >= 0.5
+      && Math.abs(last.amount - prev.amount) / prev.amount >= 0.05 ? (last.amount - prev.amount) / prev.amount * 100 : null;
+    out.push({
+      merchant, name: last.name, category: last.category, amount: last.amount, median,
+      monthly: median * Math.min(perMonthCount, 2.5), months: ms.length, lastDate: last.t.date,
+      active: ms.includes(latest) || ms.includes(addMonths(latest, -1)),
+      isNew: ms[0] >= addMonths(latest, -3) && window.length >= 5, change,
+    });
+  }
+  return out.sort((a, b) => b.monthly - a.monthly);
+}
