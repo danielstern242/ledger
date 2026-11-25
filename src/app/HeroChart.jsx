@@ -32,16 +32,21 @@ const fmtWhen = (t, range) => {
     : { month: "short", day: "numeric", year: "numeric" });
 };
 
-// Last benchmark close at or before each portfolio point, as % change from the first.
-function alignBenchmark(series, bench) {
+// "What if every purchase had bought the S&P 500 instead?" Each dollar that
+// entered the portfolio (the first holdings, then each new purchase) buys SPY at
+// that point's close. The result is measured the same way as your own line:
+// market gain divided by money put in, so new money never counts as return.
+function simulateBenchmark(series, bench) {
   if (!series.length || !bench.length) return series.map(() => null);
-  let j = 0, base = null;
-  return series.map((p) => {
+  let j = 0, units = 0;
+  return series.map((p, i) => {
     while (j + 1 < bench.length && bench[j + 1].t <= p.t + 60_000) j++;
     const b = bench[j];
     if (!b || b.t > p.t + 60_000) return null;
-    if (base == null) base = b.close;
-    return ((b.close - base) / base) * 100;
+    const inflow = i === 0 ? p.value : p.flow;
+    if (inflow > 0) units += inflow / b.close;
+    const base = series[0].value + p.cumPurch;
+    return base > 0 ? ((units * b.close - base) / base) * 100 : null;
   });
 }
 
@@ -61,7 +66,7 @@ function ChartTip({ active, payload, mode, range, hidden }) {
       ) : (
         <>
           <Row label="Your holdings" value={pct(p.port)} tone={p.port} swatch="var(--accent)" />
-          <Row label="S&P 500" value={pct(p.bench)} tone={p.bench} swatch="var(--text-3)" dashed />
+          <Row label="In the S&P 500" value={pct(p.bench)} tone={p.bench} swatch="var(--text-3)" dashed />
         </>
       )}
     </div>
@@ -109,7 +114,7 @@ export function HeroChart({ holdings }) {
 
   const data = useMemo(() => {
     const series = trend?.series || [];
-    const b = alignBenchmark(series, bench);
+    const b = simulateBenchmark(series, bench);
     return series.map((p, i) => ({ ...p, port: p.cumMarketPct ?? 0, bench: b[i] }));
   }, [trend, bench]);
 
@@ -118,9 +123,19 @@ export function HeroChart({ holdings }) {
   const benchLast = [...data].reverse().find((d) => d.bench != null)?.bench ?? null;
   const diff = last && benchLast != null ? last.port - benchLast : null;
 
+  // Evenly spaced % ticks that always include 0
+  const pctTicks = useMemo(() => {
+    const vals = data.flatMap((d) => [d.port, d.bench]).filter((v) => v != null);
+    if (!vals.length) return undefined;
+    const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
+    const step = [1, 2, 5, 10, 20, 25, 50, 100, 200].find((s) => (hi - lo) / s <= 5) || 500;
+    const ticks = [];
+    for (let v = Math.floor(lo / step) * step; v <= Math.ceil(hi / step) * step + 1e-9; v += step) ticks.push(v);
+    return ticks;
+  }, [data]);
   const yDomain = mode === "value"
     ? [(min) => Math.floor(min * 0.97 / 1000) * 1000, (max) => Math.ceil(max * 1.01 / 1000) * 1000]
-    : [(min) => Math.floor(Math.min(min, 0) / 5) * 5, (max) => Math.ceil(Math.max(max, 0) / 5) * 5];
+    : pctTicks ? [pctTicks[0], pctTicks[pctTicks.length - 1]] : ["auto", "auto"];
 
   return (
     <section className="panel" style={{ padding: "20px 20px 12px" }} aria-label="Portfolio value over time">
@@ -145,11 +160,11 @@ export function HeroChart({ holdings }) {
             <>
               <div style={{ fontSize: 15, color: "var(--text-1)" }}>
                 Your holdings returned <span className={`fig ${last.port >= 0 ? "up" : "down"}`} style={{ fontWeight: 500 }}>{pct(last.port, { digits: 1 })}</span>
-                {benchLast != null && <> against <span className="fig" style={{ fontWeight: 500 }}>{pct(benchLast, { digits: 1 })}</span> for the S&P 500</>} over {words}.
+                {benchLast != null && <> against <span className="fig" style={{ fontWeight: 500 }}>{pct(benchLast, { digits: 1 })}</span> if the same purchases had gone into the S&P 500</>} over {words}.
               </div>
               <div style={{ fontSize: 12.5, color: "var(--text-3)", marginTop: 3 }}>
                 {diff == null ? "S&P 500 data unavailable for this range." :
-                  `${Math.abs(diff) < 0.05 ? "Even with" : diff > 0 ? `Ahead by ${diff.toFixed(1)}` : `Behind by ${Math.abs(diff).toFixed(1)}`}${Math.abs(diff) < 0.05 ? " the index" : " percentage points"}. Returns exclude new money added.`}
+                  `${Math.abs(diff) < 0.05 ? "Even with" : diff > 0 ? `Ahead by ${diff.toFixed(1)}` : `Behind by ${Math.abs(diff).toFixed(1)}`}${Math.abs(diff) < 0.05 ? " the index" : " percentage points"}. Same dates and amounts as your purchases.`}
               </div>
             </>
           )}
@@ -186,7 +201,8 @@ export function HeroChart({ holdings }) {
                 tick={{ fill: "var(--text-4)", fontSize: 11.5 }} axisLine={{ stroke: "var(--rule)" }} tickLine={false} minTickGap={48} />
               <YAxis orientation="right" width={mode === "value" ? 58 : 44} domain={yDomain}
                 tickFormatter={(v) => (mode === "value" ? hidden ? "$•••" : (Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1000)}K`) : `${v > 0 ? "+" : ""}${v}%`)}
-                tick={{ fill: "var(--text-4)", fontSize: 11.5 }} axisLine={false} tickLine={false} tickCount={5} />
+                tick={{ fill: "var(--text-4)", fontSize: 11.5 }} axisLine={false} tickLine={false} tickCount={5}
+                ticks={mode === "bench" ? pctTicks : undefined} />
               <Tooltip content={<ChartTip mode={mode} range={range} hidden={hidden} />}
                 cursor={{ stroke: "var(--text-3)", strokeWidth: 1, strokeDasharray: "2 3" }} />
               {mode === "value" ? (
@@ -220,7 +236,7 @@ export function HeroChart({ holdings }) {
         ) : (
           <>
             <Legend swatch="var(--accent)">Your holdings (market return)</Legend>
-            <Legend swatch="var(--text-3)" dashed>S&P 500 (SPY)</Legend>
+            <Legend swatch="var(--text-3)" dashed>Same purchases in the S&P 500 (SPY)</Legend>
           </>
         )}
       </div>

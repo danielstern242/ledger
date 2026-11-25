@@ -1,5 +1,5 @@
-// Portfolio state and actions for the v2 draft UI. Copied from the current
-// App.jsx logic so both versions behave identically; only presentation differs.
+// Portfolio state and actions: holdings (synced to data/holdings.json), prices,
+// accounts, exclusions, sorting, import/export and toasts.
 import { useState, useEffect, useMemo, useRef } from "react";
 import { fetchProfiles, fetchQuotes } from "../lib/api.js";
 import { isMarketOpen } from "../lib/format.js";

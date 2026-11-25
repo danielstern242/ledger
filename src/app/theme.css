@@ -1,8 +1,8 @@
-/* Ledger v2 draft — "ink and paper".
+/* Ledger theme — "ink and paper".
    Navy ink ground with cool paper text in dark mode; cool paper ground with ink
    text in light mode. One accent (periwinkle / cobalt) kept clear of the
-   gain/loss green and red. Variable names match the v1 components so reused
-   charts, modals and the Research tab pick up this theme automatically. */
+   gain/loss green and red. The aliases below (--bg-card, --accent-dim, …) are
+   the variable names the shared components in src/components use. */
 @import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&display=swap");
 
 .v2[data-theme="dark"] {
@@ -65,7 +65,7 @@
   --shadow: rgba(15, 28, 46, 0.14);
 }
 
-/* Aliases used by the v1 components */
+/* Aliases used by the shared components */
 .v2 {
   --bg-deep: var(--ground);
   --bg-base: var(--ground);
@@ -146,7 +146,7 @@
 .v2 .seg button:hover { color: var(--text-1); }
 .v2 .seg button[aria-pressed="true"] { background: var(--panel); color: var(--text-1); box-shadow: 0 1px 2px var(--shadow); }
 
-/* v1 tab + table classes used by reused components */
+/* Tab and table classes used by the shared components */
 .v2 .tab-btn { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-3); cursor: pointer; }
 .v2 .tab-btn:hover { color: var(--text-1); }
 .v2 .tab-btn.active { color: var(--text-1); border-bottom-color: var(--accent); font-weight: 500; }
@@ -161,13 +161,13 @@
 @keyframes spin { from { transform: rotate(0) } to { transform: rotate(360deg) } }
 @keyframes pulse { 0%, 100% { opacity: 1 } 50% { opacity: .45 } }
 
-/* v1 toast classes (used by reused components) */
+/* Toast classes used by the shared components */
 .v2 .toast-enter { animation: v2-toast-in .3s cubic-bezier(.22,1,.36,1) forwards; }
 .v2 .toast-exit { animation: v2-toast-out .25s ease-in forwards; }
 @keyframes v2-toast-in { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
 @keyframes v2-toast-out { to { opacity: 0; transform: translateY(8px) } }
 
-/* Privacy mode: hide figures in reused components too */
+/* Privacy mode: hide figures in the shared components too */
 .v2.privacy .mono, .v2.privacy .num, .v2.privacy .recharts-yAxis .recharts-cartesian-axis-tick-value, .v2.privacy .recharts-tooltip-wrapper {
   filter: blur(7px); transition: filter .15s;
 }
@@ -265,7 +265,7 @@
   .v2-foot { flex-direction: column; padding: 16px; }
 }
 
-/* Reused v1 components name JetBrains Mono / Fraunces inline; use this theme's face instead */
+/* Shared components name JetBrains Mono / Fraunces inline; use this theme's face instead */
 .v2 [style*="JetBrains"], .v2 [style*="Fraunces"], .v2 text, .v2 .recharts-text {
   font-family: "IBM Plex Sans", sans-serif !important;
   font-variant-numeric: tabular-nums;

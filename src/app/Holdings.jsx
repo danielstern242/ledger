@@ -12,7 +12,7 @@ const RANGES = [
 ];
 const GROUPS = [{ id: "none", label: "No grouping" }, { id: "account", label: "Account" }, { id: "sector", label: "Sector" }];
 
-// Start-of-period price per ticker for 1W–1Y (same approach as the v1 table)
+// Start-of-period price per ticker for 1W–1Y
 function usePeriodPrices(range, tickers) {
   const [prices, setPrices] = useState({});
   const [loading, setLoading] = useState(false);

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle, BarChart3, Check, Download, Eye, EyeOff, Globe, LayoutDashboard, List, Loader2, Moon,
-  MoreHorizontal, Plus, RefreshCw, Search, Sun, Upload,
+  MoreHorizontal, Plus, RefreshCw, Search, Settings, Sun, Upload,
 } from "lucide-react";
 import { AnalyticsView } from "../components/AnalyticsView.jsx";
 import { HoldingModal } from "../components/HoldingModal.jsx";
@@ -9,6 +9,7 @@ import { ImportModal } from "../components/ImportModal.jsx";
 import { MarketView } from "../components/market/MarketView.jsx";
 import { CommandPalette } from "./CommandPalette.jsx";
 import { HoldingPanel } from "./HoldingPanel.jsx";
+import { SettingsModal } from "./SettingsModal.jsx";
 import { Holdings } from "./Holdings.jsx";
 import { Overview } from "./Overview.jsx";
 import { usePortfolio } from "./usePortfolio.js";
@@ -33,11 +34,13 @@ const ago = (ts) => {
   return `Updated ${Math.floor(s / 86400)} d ago`;
 };
 
-export default function V2App() {
+export default function App() {
   const p = usePortfolio();
   const [view, setViewState] = useState(() => (VIEWS.some((v) => "#" + v.id === location.hash) ? location.hash.slice(1) : "overview"));
   const [privacy, setPrivacy] = useState(() => localStorage.getItem("ledger-privacy") === "1");
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsVersion, setSettingsVersion] = useState(0); // remounts charts after a settings change
   const { loaded, holdings, handleRefresh, marketOpen, lastRefreshedAt, refreshing, theme, setTheme } = p;
 
   const setView = useCallback((v) => { if (location.hash !== "#" + v) history.pushState(null, "", "#" + v); setViewState(v); window.scrollTo({ top: 0 }); }, []);
@@ -82,6 +85,7 @@ export default function V2App() {
     { label: "Refresh prices now", icon: RefreshCw, run: () => handleRefresh(), onClick: () => handleRefresh(), keywords: "update quotes" },
     { label: isDark ? "Switch to light mode" : "Switch to dark mode", icon: isDark ? Sun : Moon, run: () => setTheme(isDark ? "light" : "dark"), onClick: () => setTheme(isDark ? "light" : "dark"), keywords: "theme" },
     { label: privacy ? "Show amounts" : "Hide amounts", icon: privacy ? Eye : EyeOff, run: () => setPrivacy((x) => !x), onClick: () => setPrivacy((x) => !x), keywords: "privacy" },
+    { label: "Settings", icon: Settings, run: () => setSettingsOpen(true), onClick: () => setSettingsOpen(true), keywords: "earliest purchase date preferences" },
   ], [p, handleRefresh, isDark, privacy, setTheme]);
 
   const commands = useMemo(() => [
@@ -142,13 +146,13 @@ export default function V2App() {
                 trigger={({ toggle, open }) => (
                   <button className="btn btn-ghost icon-btn" onClick={toggle} aria-expanded={open} aria-label="More actions"><MoreHorizontal size={16} /></button>
                 )}
-                items={[actions[0], actions[1], "-", actions[2], actions[3], "-", actions[4], actions[5]]}
+                items={[actions[0], actions[1], "-", actions[2], actions[3], "-", actions[4], actions[5], actions[7]]}
               />
             </div>
           </div>
         </header>
 
-        <main className="v2-main">
+        <main className="v2-main" key={settingsVersion}>
           {view === "overview" && <Overview p={p} onOpenHolding={openHolding} onGoHoldings={() => setView("holdings")} onImport={() => p.setModal("import")} />}
           {view === "holdings" && <Holdings p={p} onOpenHolding={openHolding} onAdd={() => p.setModal("add")} />}
           {view === "analysis" && (
@@ -173,7 +177,7 @@ export default function V2App() {
 
         <footer className="v2-foot">
           <span>Prices from Yahoo Finance and may be delayed.</span>
-          <a href="/">Open the current design</a>
+          <span>Press ⌘K to search</span>
         </footer>
 
         <Drawer open={!!selected} onClose={() => p.setSelected(null)} label={selected ? `${selected.ticker} details` : ""}>
@@ -186,6 +190,9 @@ export default function V2App() {
         {p.modal === "add" && <HoldingModal accounts={p.accounts} defaultAccount={p.currentAccount === "all" ? "" : p.currentAccount} onClose={() => p.setModal(null)} onSave={p.handleSave} />}
         {p.modal === "edit" && selected && <HoldingModal holding={selected} accounts={p.accounts} onClose={() => p.setModal(null)} onSave={p.handleSave} />}
         {p.modal === "import" && <ImportModal holdings={p.holdings} accounts={p.accounts} onClose={() => p.setModal(null)} onApply={p.handleImport} />}
+
+        {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)}
+          onSaved={() => { setSettingsOpen(false); setSettingsVersion((v) => v + 1); p.setToastExiting(false); p.setToast({ type: "ok", msg: "Settings saved" }); }} />}
 
         <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} holdings={paletteHoldings} commands={commands} />
 

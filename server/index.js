@@ -108,10 +108,13 @@ async function chartCloses(ticker, period1, interval, ttlMs) {
 
 // Session whose close is nearest the average cost basis — a rough guess used
 // only when the user hasn't entered a purchase date.
-function inferPurchaseDate(daily, costBasis) {
+function inferPurchaseDate(daily, costBasis, earliest) {
   if (!daily?.length || !(costBasis > 0)) return null;
-  let best = daily[0], bestDiff = Infinity;
-  for (const p of daily) {
+  // Never guess a date before the user's earliest purchase date (from settings)
+  const window = earliest ? daily.filter((p) => p.d >= earliest) : daily;
+  const pts = window.length ? window : daily;
+  let best = pts[0], bestDiff = Infinity;
+  for (const p of pts) {
     const diff = Math.abs(p.close - costBasis);
     if (diff < bestDiff) { bestDiff = diff; best = p; }
   }
@@ -143,7 +146,8 @@ app.post("/api/portfolio/trend", async (req, res) => {
     if (holdings.length === 0) return res.json({ range, series: [], lots: [] });
     const cfg = TREND_CONFIG[range];
 
-    const cacheKey = `trend2:${range}:` + JSON.stringify(
+    const { earliestPurchaseDate: earliest = null } = await readSettings();
+    const cacheKey = `trend3:${range}:${earliest}:` + JSON.stringify(
       holdings.map((h) => [h.ticker, h.shares, h.costBasis, h.purchaseDate || null, h.adds || []])
         .sort((a, b) => (a[0] < b[0] ? -1 : 1)));
 
@@ -161,8 +165,14 @@ app.post("/api/portfolio/trend", async (req, res) => {
         } catch (e) { console.error(`trend ${range} ${t} failed:`, e.message); ranged[t] = []; }
       }));
 
-      // Time axis: every bar timestamp (intraday) or every NY trading date (daily/weekly) in the window.
-      const windowStart = now - cfg.days * DAY_MS;
+      const lots = holdings.flatMap((h) => buildLots(h, inferPurchaseDate(daily[h.ticker], Number(h.costBasis), earliest)));
+
+      // Time axis: every bar timestamp (intraday) or every NY trading date (daily/weekly) in the window,
+      // starting no earlier than the first purchase so long ranges don't show years of nothing.
+      const dated = lots.map((l) => l.date).filter(Boolean).sort();
+      const firstBuy = lots.some((l) => !l.date) ? null : dated[0];
+      const firstBuyT = firstBuy ? new Date(firstBuy + "T00:00:00-05:00").getTime() - 7 * DAY_MS : 0;
+      const windowStart = Math.max(now - cfg.days * DAY_MS, firstBuyT);
       const axisMap = new Map();
       for (const t of tickers) {
         for (const p of ranged[t]) {
@@ -193,7 +203,6 @@ app.post("/api/portfolio/trend", async (req, res) => {
         closesAt[t] = out;
       }
 
-      const lots = holdings.flatMap((h) => buildLots(h, inferPurchaseDate(daily[h.ticker], Number(h.costBasis))));
       for (const l of lots) {
         if (!l.date) { l.start = 0; continue; }
         const idx = axis.findIndex((a) => a.d >= l.date);
@@ -617,6 +626,31 @@ app.get("/api/profile", async (req, res) => {
     }
   }));
   res.json(out);
+});
+
+// ─── Settings (data/settings.json) ────────────────────────────────────────────
+// earliestPurchaseDate: estimated purchase dates are never placed before this.
+const SETTINGS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "settings.json");
+const SETTINGS_DEFAULTS = { earliestPurchaseDate: null };
+async function readSettings() {
+  try { return { ...SETTINGS_DEFAULTS, ...JSON.parse(await fs.readFile(SETTINGS_FILE, "utf8")) }; }
+  catch { return { ...SETTINGS_DEFAULTS }; }
+}
+app.get("/api/settings", async (_req, res) => res.json(await readSettings()));
+app.put("/api/settings", async (req, res) => {
+  try {
+    const next = { ...(await readSettings()) };
+    if ("earliestPurchaseDate" in (req.body || {})) {
+      const d = req.body.earliestPurchaseDate;
+      if (d !== null && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return res.status(400).json({ error: "earliestPurchaseDate must be YYYY-MM-DD or null" });
+      next.earliestPurchaseDate = d;
+    }
+    await fs.mkdir(path.dirname(SETTINGS_FILE), { recursive: true });
+    await fs.writeFile(SETTINGS_FILE, JSON.stringify(next, null, 2) + "\n");
+    res.json(next);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 // ─── Holdings file (source of truth) ──────────────────────────────────────────
