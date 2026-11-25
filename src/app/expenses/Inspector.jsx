@@ -49,7 +49,7 @@ function ListView({ x, v, push, onPeriod }) {
   const P = v.period;
   const rows = useMemo(() => {
     let list;
-    if (v.kind === "day") list = x.rows.filter((r) => r.t.date === v.date);
+    if (v.kind === "day") list = x.rows.filter((r) => r.t.date === v.date && !(v.exclude || []).includes(r.category));
     else if (v.kind === "category") list = rowsInPeriod(x.rows, P).filter((r) => r.category === v.category && (r.type === "expense" || r.type === "refund"));
     else if (v.kind === "merchant") list = x.rows.filter((r) => r.merchant === v.merchant);
     else list = v.rows(x.rows);

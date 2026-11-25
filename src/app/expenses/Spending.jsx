@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { categoryColor } from "../../lib/expenses/engine.js";
+import { ChevronLeft, ChevronRight, EyeOff, SlidersHorizontal, X as XIcon } from "lucide-react";
+import { categoryColor, SPEND_CATEGORIES } from "../../lib/expenses/engine.js";
 import { addDays, dayIndex, makePeriod, parseDay, periodSeries, rowsInPeriod, shiftPeriod, spendOf, summarize } from "../../lib/expenses/stats.js";
 import { Money, Pct, Seg, SectionHead, money, pct, usePrivacy } from "../ui.jsx";
 import { AskBox } from "./AskBox.jsx";
@@ -20,17 +20,22 @@ const axisMoney = (hidden) => (v) => (hidden ? "$•••" : `$${v >= 1000 ? (v
 // drill-down pop-up (see Inspector.jsx) through `inspect`.
 export function Spending({ x, period: P, setPeriod, inspect }) {
   const hidden = usePrivacy();
+  // Categories left out of this view (e.g. rent), remembered per browser
+  const [excluded, setExcluded] = useState(() => { try { return JSON.parse(localStorage.getItem("ledger-expense-excluded") || "[]"); } catch { return []; } });
+  useEffect(() => { localStorage.setItem("ledger-expense-excluded", JSON.stringify(excluded)); }, [excluded]);
+  const toggleExcluded = (c) => setExcluded((e) => (e.includes(c) ? e.filter((x) => x !== c) : [...e, c]));
+  const all = useMemo(() => (excluded.length ? x.rows.filter((r) => !excluded.includes(r.category)) : x.rows), [x.rows, excluded]);
   const latest = useMemo(() => makePeriod(P.mode, x.lastDate), [P.mode, x.lastDate]);
   const prevP = useMemo(() => shiftPeriod(P, -1), [P]);
-  const rows = useMemo(() => rowsInPeriod(x.rows, P), [x.rows, P]);
-  const prevRows = useMemo(() => rowsInPeriod(x.rows, prevP), [x.rows, prevP]);
+  const rows = useMemo(() => rowsInPeriod(all, P), [all, P]);
+  const prevRows = useMemo(() => rowsInPeriod(all, prevP), [all, prevP]);
   const s = useMemo(() => summarize(rows), [rows]);
   const ps = useMemo(() => summarize(prevRows), [prevRows]);
   const firstDate = useMemo(() => x.rows.reduce((mn, r) => (r.t.date < mn ? r.t.date : mn), "9999"), [x.rows]);
 
   // ── Trend: last 12 periods stacked by the biggest categories ──
   const trend = useMemo(() => {
-    const series = periodSeries(x.rows, P, TREND_COUNT).filter((d) => d.period.end >= firstDate);
+    const series = periodSeries(all, P, TREND_COUNT).filter((d) => d.period.end >= firstDate);
     const totals = {};
     series.forEach((d) => Object.entries(d.byCategory).forEach(([c, v]) => (totals[c] = (totals[c] || 0) + v)));
     // Only categories with their own color get a stack; the rest go to "Everything else"
@@ -42,7 +47,7 @@ export function Spending({ x, period: P, setPeriod, inspect }) {
       return o;
     });
     return { data, cats: [...top, REST] };
-  }, [x.rows, P, firstDate]);
+  }, [all, P, firstDate]);
 
   // ── Daily: this period vs the previous one, aligned by day ──
   const [dailyMode, setDailyMode] = useState("daily");
@@ -85,6 +90,15 @@ export function Spending({ x, period: P, setPeriod, inspect }) {
           <button className="btn btn-ghost icon-btn" onClick={() => setPeriod(shiftPeriod(P, 1))} disabled={P.key >= latest.key} aria-label={`Next ${P.noun}`}><ChevronRight size={18} /></button>
         </div>
         {P.key !== latest.key && <button className="btn btn-ghost" onClick={() => setPeriod(latest)}>Latest</button>}
+        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+          {excluded.map((c) => (
+            <button key={c} className="v2-chip" onClick={() => toggleExcluded(c)} aria-label={`Show ${c} again`} title={`Show ${c} again`}>
+              <EyeOff size={12} /> Without {c} <XIcon size={12} />
+            </button>
+          ))}
+          {!excluded.includes("Rent") && <button className="btn btn-ghost" onClick={() => toggleExcluded("Rent")}><EyeOff size={14} /> Hide rent</button>}
+          <CategoryFilter excluded={excluded} toggle={toggleExcluded} clear={() => setExcluded([])} />
+        </div>
       </div>
 
       <p style={{ fontSize: 17, margin: 0, maxWidth: 860, lineHeight: 1.5 }}>
@@ -92,7 +106,8 @@ export function Spending({ x, period: P, setPeriod, inspect }) {
         {ps.spend > 0 && Math.abs(diff) >= 10 && <>, <span className={`fig ${diff > 0 ? "down" : "up"}`}>{money(Math.abs(diff), { hidden, digits: 0 })} {diff > 0 ? "more" : "less"}</span> than the {P.noun} before</>}.
         {lead && <> <button className="v2-link" onClick={() => inspect({ kind: "category", category: lead[0], title: lead[0], period: P })}>{lead[0]}</button> led with {money(lead[1], { hidden, digits: 0 })}
           {largest[0] && largest[0].category !== lead[0] && <>, and the biggest single charge was <button className="v2-link" onClick={() => inspect({ kind: "txn", id: largest[0].t.id, title: largest[0].name })}>{largest[0].name}</button> at {money(largest[0].amount, { hidden, digits: 0 })}</>}.</>}
-        {P.mode === "month" && s.income > 0 && (s.saved >= 0
+        {excluded.length > 0 && <span style={{ color: "var(--text-3)" }}> Leaving out {excluded.join(" and ")}.</span>}
+        {P.mode === "month" && s.income > 0 && !excluded.length && (s.saved >= 0
           ? <> You kept <span className="fig up">{pct(s.savingsRate, { signed: false, digits: 0 })}</span> of your income.</>
           : <> That's <span className="fig down">{money(-s.saved, { hidden, digits: 0 })}</span> more than came in.</>)}
       </p>
@@ -144,7 +159,7 @@ export function Spending({ x, period: P, setPeriod, inspect }) {
         <div style={{ height: 230 }}>
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={daily} margin={{ top: 4, right: 0, bottom: 0, left: 0 }} barGap={-14} barCategoryGap={P.mode === "week" ? "28%" : "14%"}
-              onClick={(e) => { const d = pick(e, daily); if (d && !d.future) inspect({ kind: "day", date: d.date, title: fmtDay(d.date) }); }} style={{ cursor: "pointer" }}>
+              onClick={(e) => { const d = pick(e, daily); if (d && !d.future) inspect({ kind: "day", date: d.date, title: fmtDay(d.date), exclude: excluded }); }} style={{ cursor: "pointer" }}>
               <XAxis dataKey="label" tick={{ fill: "var(--text-4)", fontSize: 11.5 }} axisLine={{ stroke: "var(--rule)" }} tickLine={false} interval={P.mode === "week" ? 0 : "preserveStartEnd"} minTickGap={6} />
               <YAxis orientation="right" width={50} tick={{ fill: "var(--text-4)", fontSize: 11.5 }} axisLine={false} tickLine={false} tickFormatter={axisMoney(hidden)} />
               <Tooltip cursor={{ fill: "var(--panel-raised)" }} content={<DayTip hidden={hidden} mode={dailyMode} noun={P.noun} />} />
@@ -226,6 +241,36 @@ export function Spending({ x, period: P, setPeriod, inspect }) {
       </div>
 
       <AskBox x={x} period={P} />
+    </div>
+  );
+}
+
+// Pick categories to leave out of every chart and list on this page
+function CategoryFilter({ excluded, toggle, clear }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  return (
+    <div ref={ref} style={{ position: "relative" }}>
+      <button className="btn btn-ghost" onClick={() => setOpen((o) => !o)} aria-expanded={open}><SlidersHorizontal size={14} /> Categories</button>
+      {open && (
+        <div role="dialog" aria-label="Categories to include" style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 30, width: 230,
+          background: "var(--panel)", border: "1px solid var(--rule-strong)", borderRadius: 8, padding: 8, boxShadow: "0 12px 32px var(--shadow)" }}>
+          <div style={{ fontSize: 12, color: "var(--text-3)", padding: "2px 6px 6px" }}>Include in this view</div>
+          {SPEND_CATEGORIES.map((c) => (
+            <label key={c} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 6px", borderRadius: 5, cursor: "pointer", fontSize: 13 }}>
+              <input type="checkbox" checked={!excluded.includes(c)} onChange={() => toggle(c)} />
+              <span style={{ width: 8, height: 8, borderRadius: 2, background: categoryColor(c) }} />{c}
+            </label>
+          ))}
+          {excluded.length > 0 && <button className="btn btn-ghost" style={{ width: "100%", marginTop: 4 }} onClick={clear}>Show all categories</button>}
+        </div>
+      )}
     </div>
   );
 }

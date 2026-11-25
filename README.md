@@ -4,7 +4,7 @@ A personal finance dashboard for your investments and your spending. Import posi
 
 - **Overview:** total value with a plain-language summary of the day, value over time (or versus the same purchases in the S&P 500), what's moving today, allocation and concentration.
 - **Holdings:** every position with weight, today's move and returns over any period; group by account or sector.
-- **Expenses:** step through your spending week by week or month by month. Hover any chart, category or merchant to preview it, and click to drill into the charges behind it. Plus every transaction with a review queue and learned rules, and trends including recurring charges.
+- **Expenses:** step through your spending week by week or month by month, optionally leaving out categories like rent. Hover any chart, category or merchant to preview it, and click to drill into the charges behind it. Plus every transaction with a review queue and learned rules, and trends including recurring charges.
 - **Analysis:** value history with editable purchase dates, sector mix, best and worst performers.
 - **Research:** market indices, sectors, movers, trending tickers and news.
 

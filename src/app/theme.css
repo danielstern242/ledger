@@ -305,3 +305,6 @@
 .v2 .v2-table td[style*="pointer"]:hover { outline: 1px solid var(--accent-bd); outline-offset: -1px; }
 @media (hover: none) { .v2 .v2-peek { display: none; } }
 .v2 .recharts-wrapper:focus, .v2 .recharts-surface:focus, .v2 .recharts-wrapper *:focus { outline: none; }
+.v2 .v2-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--accent-bd); background: var(--accent-dim);
+  color: var(--text-1); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.v2 .v2-chip:hover { border-color: var(--accent); }
