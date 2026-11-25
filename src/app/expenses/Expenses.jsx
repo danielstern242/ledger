@@ -1,15 +1,15 @@
-import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Upload } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Upload } from "lucide-react";
+import { makePeriod } from "../../lib/expenses/stats.js";
 import { Seg } from "../ui.jsx";
-import { Month } from "./Month.jsx";
+import { Spending } from "./Spending.jsx";
 import { Transactions } from "./Transactions.jsx";
-import { Budgets } from "./Budgets.jsx";
 import { Trends } from "./Trends.jsx";
+import { Inspector } from "./Inspector.jsx";
 
 export const EXPENSE_TABS = [
-  { id: "month", label: "Month" },
+  { id: "spending", label: "Spending" },
   { id: "transactions", label: "Transactions" },
-  { id: "budgets", label: "Budgets" },
   { id: "trends", label: "Trends" },
 ];
 
@@ -18,9 +18,22 @@ const fmtDate = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { m
 export function Expenses({ x, sub, setSub, onImport, onToast }) {
   const review = x.transactions.filter((t) => t.needsReview).length;
   const tabs = EXPENSE_TABS.map((t) => (t.id === "transactions" && review ? { ...t, label: `Transactions (${review})` } : t));
-  // Month picked on one sub-tab carries to the others
-  const [month, setMonth] = useState(null);
-  useEffect(() => { if (!month && x.months.length) setMonth(x.months[x.months.length - 1]); }, [x.months, month]);
+
+  // Selected week or month, shared by the sub-tabs; starts at your latest data
+  const [period, setPeriod] = useState(null);
+  useEffect(() => {
+    if (!period && x.lastDate) setPeriod(makePeriod(localStorage.getItem("ledger-expense-mode") === "week" ? "week" : "month", x.lastDate));
+  }, [x.lastDate, period]);
+  const choosePeriod = useCallback((p) => { setPeriod(p); localStorage.setItem("ledger-expense-mode", p.mode); }, []);
+
+  // Drill-down pop-up stack
+  const [stack, setStack] = useState([]);
+  const inspect = useCallback((v) => setStack([v]), []);
+  const push = useCallback((v) => setStack((s) => [...s, v]), []);
+  const pop = useCallback(() => setStack((s) => s.slice(0, -1)), []);
+  const close = useCallback(() => setStack([]), []);
+  // From a category's history chart: open that period, keep looking at the category
+  const onPeriod = useCallback((p, category) => { choosePeriod(p); setStack((s) => [...s.slice(0, -1), { kind: "category", category, title: category, period: p }]); }, [choosePeriod]);
 
   if (!x.loaded) return null;
   if (!x.transactions.length) {
@@ -56,29 +69,10 @@ export function Expenses({ x, sub, setSub, onImport, onToast }) {
           {x.error} <button className="btn btn-ghost" onClick={() => location.reload()}>Reload</button>
         </div>
       )}
-      {sub === "month" && month && <Month x={x} month={month} setMonth={setMonth} goTo={setSub} />}
-      {sub === "transactions" && <Transactions x={x} month={month} onToast={onToast} />}
-      {sub === "budgets" && month && <Budgets x={x} month={month} setMonth={setMonth} />}
-      {sub === "trends" && <Trends x={x} />}
-    </div>
-  );
-}
-
-// Month navigator used by Month and Budgets
-export function MonthNav({ months, month, setMonth }) {
-  const i = months.indexOf(month);
-  const label = new Date(month + "-15T12:00:00").toLocaleDateString("en-US", { month: "long", year: "numeric" });
-  return (
-    <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-      <button className="btn btn-ghost icon-btn" disabled={i <= 0} onClick={() => setMonth(months[i - 1])} aria-label="Previous month"><ChevronLeft size={18} /></button>
-      <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month"
-        style={{ background: "transparent", border: 0, fontSize: 18, fontWeight: 400, padding: "2px 4px", cursor: "pointer" }}>
-        {[...months].reverse().map((m) => (
-          <option key={m} value={m}>{new Date(m + "-15T12:00:00").toLocaleDateString("en-US", { month: "long", year: "numeric" })}</option>
-        ))}
-      </select>
-      <span className="sr-only">{label}</span>
-      <button className="btn btn-ghost icon-btn" disabled={i < 0 || i >= months.length - 1} onClick={() => setMonth(months[i + 1])} aria-label="Next month"><ChevronRight size={18} /></button>
+      {sub === "spending" && period && <Spending x={x} period={period} setPeriod={choosePeriod} inspect={inspect} />}
+      {sub === "transactions" && <Transactions x={x} month={period?.mode === "month" ? period.key : null} onToast={onToast} />}
+      {sub === "trends" && <Trends x={x} inspect={inspect} />}
+      <Inspector x={x} stack={stack} push={push} pop={pop} close={close} onPeriod={onPeriod} />
     </div>
   );
 }

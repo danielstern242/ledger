@@ -1,13 +1,13 @@
-// Expense data: transactions, rules, merchant names, budgets, profile and accounts,
+// Expense data: transactions, rules, merchant names, profile and accounts,
 // each stored as a JSON file under data/ via /api/store. Every change saves
 // immediately; a write is refused if the file changed on disk since it was loaded.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { analyze, normalizeMerchant, recategorize } from "../../lib/expenses/engine.js";
-import { lastDataDate, monthsWithData } from "../../lib/expenses/stats.js";
+import { analyze, normalizeMerchant, recategorize, setCategoryRanking } from "../../lib/expenses/engine.js";
+import { lastDataDate, monthsWithData, spendByCategory } from "../../lib/expenses/stats.js";
 import { mergeStatement, parseStatement } from "../../lib/expenses/statements.js";
 
 const DEFAULTS = {
-  transactions: [], rules: [], merchants: {}, budgets: {},
+  transactions: [], rules: [], merchants: {},
   profile: { incomeKeywords: "", rentKeyword: "", reimbursementKeyword: "", notes: "" },
   accounts: { accounts: [], snapshots: [] },
 };
@@ -56,9 +56,10 @@ export function useExpenses() {
     return queues.current[name];
   }, []);
 
-  const { transactions, rules, merchants, budgets, profile, accounts } = state;
+  const { transactions, rules, merchants, profile, accounts } = state;
   const rows = useMemo(() => analyze(transactions, profile, merchants), [transactions, profile, merchants]);
   const months = useMemo(() => monthsWithData(rows), [rows]);
+  useMemo(() => setCategoryRanking(Object.entries(spendByCategory(rows)).sort((a, b) => b[1] - a[1]).map(([c]) => c)), [rows]);
   const lastDate = useMemo(() => lastDataDate(rows), [rows]);
 
   // ── Transactions ──
@@ -105,7 +106,6 @@ export function useExpenses() {
     save("merchants", next);
   }, [save]);
 
-  const setBudgets = useCallback((next) => save("budgets", next), [save]);
   const updateProfile = useCallback((patch) => {
     const next = { ...stateRef.current.profile, ...patch };
     save("profile", next);
@@ -150,7 +150,7 @@ export function useExpenses() {
 
   return {
     loaded, error, setError, inboxResult, setInboxResult,
-    transactions, rules, merchants, budgets, profile, accounts, rows, months, lastDate,
-    updateTxn, setCategory, makeRule, saveRules, setMerchantName, setBudgets, updateProfile, updateAccounts, importStatement,
+    transactions, rules, merchants, profile, accounts, rows, months, lastDate,
+    updateTxn, setCategory, makeRule, saveRules, setMerchantName, updateProfile, updateAccounts, importStatement,
   };
 }

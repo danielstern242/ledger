@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { categoryColor, SPEND_CATEGORIES } from "../../lib/expenses/engine.js";
-import { monthLabel, recurringCharges, rowsInMonth, summarize } from "../../lib/expenses/stats.js";
+import { makePeriod, monthLabel, recurringCharges, rowsInMonth, summarize } from "../../lib/expenses/stats.js";
 import { Money, Seg, SectionHead, money, pct, usePrivacy } from "../ui.jsx";
 
 const fmtDay = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-export function Trends({ x }) {
+export function Trends({ x, inspect }) {
   const hidden = usePrivacy();
   const [span, setSpan] = useState("12");
   const months = span === "all" ? x.months : x.months.slice(-Number(span));
@@ -50,7 +50,7 @@ export function Trends({ x }) {
       </section>
 
       <section className="panel" style={{ padding: "18px 18px 8px" }}>
-        <SectionHead title="Categories by month" sub="Darker cells are bigger months for that category" />
+        <SectionHead title="Categories by month" sub="Darker cells are bigger months for that category. Click a cell to see its charges." />
         <div style={{ overflowX: "auto" }}>
           <table className="v2-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, minWidth: 140 + months.length * 72 }}>
             <thead>
@@ -68,7 +68,8 @@ export function Trends({ x }) {
                   <tr key={c} style={{ cursor: "default" }}>
                     <td style={{ textAlign: "left" }}><span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><span style={{ width: 9, height: 9, borderRadius: 2, background: categoryColor(c) }} />{c}</span></td>
                     {vals.map((v, i) => (
-                      <td key={i} style={{ background: v ? `color-mix(in srgb, var(--accent) ${Math.round(4 + (v / rowMax) * 36)}%, transparent)` : undefined }}>
+                      <td key={i} onClick={v ? () => inspect({ kind: "category", category: c, title: c, period: makePeriod("month", months[i] + "-01") }) : undefined}
+                        style={{ cursor: v ? "pointer" : "default", background: v ? `color-mix(in srgb, var(--accent) ${Math.round(4 + (v / rowMax) * 36)}%, transparent)` : undefined }}>
                         {v ? <Money value={v} digits={0} /> : <span className="faint">—</span>}
                       </td>
                     ))}
@@ -82,7 +83,7 @@ export function Trends({ x }) {
       </section>
 
       <section className="panel" style={{ padding: "18px 18px 8px" }}>
-        <SectionHead title="Recurring charges" sub={`Bills and subscriptions seen in at least three of the last six months: about ${money(monthlyRecurring, { hidden, digits: 0 })} a month`} />
+        <SectionHead title="Recurring charges" sub={`Bills and subscriptions seen in at least three of the last six months: about ${money(monthlyRecurring, { hidden, digits: 0 })} a month. Click one for its history.`} />
         <div style={{ overflowX: "auto" }}>
         <table className="v2-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5, minWidth: 640 }}>
           <thead>
@@ -90,7 +91,7 @@ export function Trends({ x }) {
           </thead>
           <tbody>
             {recurring.map((r) => (
-              <tr key={r.merchant} style={{ cursor: "default", opacity: r.active ? 1 : 0.55 }}>
+              <tr key={r.merchant} onClick={() => inspect({ kind: "merchant", merchant: r.merchant, title: r.name, category: r.category })} style={{ opacity: r.active ? 1 : 0.55 }}>
                 <td style={{ textAlign: "left" }}>{r.name}</td>
                 <td style={{ textAlign: "left", color: "var(--text-3)" }}>{r.category}</td>
                 <td><Money value={r.median} /></td>

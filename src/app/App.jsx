@@ -47,7 +47,7 @@ export default function App() {
     return { v: VIEWS.some((x) => x.id === v) ? v : null, sub: EXPENSE_TABS.some((t) => t.id === sub) ? sub : null };
   };
   const [view, setViewState] = useState(() => fromHash().v || "overview");
-  const [expSub, setExpSubState] = useState(() => fromHash().sub || "month");
+  const [expSub, setExpSubState] = useState(() => fromHash().sub || "spending");
   const [stmtOpen, setStmtOpen] = useState(false);
   const [privacy, setPrivacy] = useState(() => localStorage.getItem("ledger-privacy") === "1");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -195,7 +195,7 @@ export default function App() {
 
         <main className="v2-main" key={settingsVersion}>
           {view === "overview" && <Overview p={p} ex={ex} holdingsValue={holdingsValue} onOpenHolding={openHolding} onGoHoldings={() => setView("holdings")}
-            onGoExpenses={() => go("expenses", "month")} onImport={() => p.setModal("import")} />}
+            onGoExpenses={() => go("expenses", "spending")} onImport={() => p.setModal("import")} />}
           {view === "holdings" && <Holdings p={p} onOpenHolding={openHolding} onAdd={() => p.setModal("add")} />}
           {view === "expenses" && <Expenses x={ex} sub={expSub} setSub={setExpSub} onImport={() => setStmtOpen(true)} onToast={toast} />}
           {view === "analysis" && (
@@ -238,7 +238,7 @@ export default function App() {
           onSaved={() => { setSettingsOpen(false); setSettingsVersion((v) => v + 1); p.setToastExiting(false); p.setToast({ type: "ok", msg: "Settings saved" }); }} />}
 
         {stmtOpen && <ImportStatementModal x={ex} onClose={() => setStmtOpen(false)}
-          onDone={(added, review) => { setStmtOpen(false); toast(`Imported ${added} transaction${added === 1 ? "" : "s"}${review ? `, ${review} need a category` : ""}`); go("expenses", review ? "transactions" : "month"); }} />}
+          onDone={(added, review) => { setStmtOpen(false); toast(`Imported ${added} transaction${added === 1 ? "" : "s"}${review ? `, ${review} need a category` : ""}`); go("expenses", review ? "transactions" : "spending"); }} />}
 
         <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} holdings={paletteHoldings} commands={commands} />
 

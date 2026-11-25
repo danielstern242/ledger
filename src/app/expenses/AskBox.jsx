@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Send, Sparkles } from "lucide-react";
-import { monthLabel, previousMonths, recurringCharges, rowsInMonth, summarize } from "../../lib/expenses/stats.js";
+import { previousMonths, recurringCharges, rowsInMonth, rowsInPeriod, summarize } from "../../lib/expenses/stats.js";
 import { SectionHead } from "../ui.jsx";
 
 // ─── AI helpers ──────────────────────────────────────────────────────────────
@@ -21,27 +21,30 @@ export async function askAI({ system, messages, maxTokens }) {
   return b.text;
 }
 
-// Compact summary of the data for the model: six months of totals, this month's
-// biggest charges, budgets and recurring bills. Individual descriptions stay local
-// except the month's largest charges.
-function buildContext(x, month) {
+// Compact summary of the data for the model: six months of totals, the selected
+// week or month with its biggest charges, and recurring bills.
+function buildContext(x, P) {
+  const month = P.end > x.lastDate ? x.lastDate.slice(0, 7) : P.end.slice(0, 7);
   const months = [...previousMonths(x.rows, month, 5)].reverse().concat(month);
   const r2 = (n) => Math.round(n);
   const monthly = months.map((m) => {
     const s = summarize(rowsInMonth(x.rows, m));
     return { month: m, income: r2(s.income), spent: r2(s.spend), invested: r2(s.invested), byCategory: Object.fromEntries(Object.entries(s.byCategory).map(([k, v]) => [k, r2(v)])) };
   });
-  const biggest = rowsInMonth(x.rows, month).filter((r) => r.type === "expense").sort((a, b) => b.amount - a.amount).slice(0, 15)
+  const periodRows = rowsInPeriod(x.rows, P);
+  const ps = summarize(periodRows);
+  const biggest = periodRows.filter((r) => r.type === "expense").sort((a, b) => b.amount - a.amount).slice(0, 15)
     .map((r) => ({ date: r.t.date, merchant: r.name, category: r.category, amount: +r.amount.toFixed(2) }));
   const recurring = recurringCharges(x.rows).filter((r) => r.active).map((r) => ({ merchant: r.name, amount: +r.median.toFixed(2), category: r.category }));
   const p = x.profile;
   const pay = p.grossPaycheck ? { grossPaycheck: p.grossPaycheck, payPeriodsPerYear: p.payPeriods, bonusPct: p.bonusPct, esppPerPaycheck: p.esppPerPaycheck } : undefined;
-  return JSON.stringify({ today: new Date().toISOString().slice(0, 10), viewingMonth: month, dataThrough: x.lastDate, monthly, biggestChargesThisMonth: biggest, budgets: x.budgets, recurring, pay, notes: p.notes || undefined });
+  const viewing = { period: P.label, kind: P.mode, spent: r2(ps.spend), income: r2(ps.income), byCategory: Object.fromEntries(Object.entries(ps.byCategory).map(([k, v]) => [k, r2(v)])), biggestCharges: biggest };
+  return JSON.stringify({ today: new Date().toISOString().slice(0, 10), viewing, dataThrough: x.lastDate, monthly, recurring, pay, notes: p.notes || undefined });
 }
 
 const SUGGESTIONS = [
   "Where could I cut back next month?",
-  "How does this month compare with my usual?",
+  "What stands out in this period?",
   "Which subscriptions should I reconsider?",
   "What savings rate am I on track for this year?",
 ];
@@ -63,7 +66,7 @@ function Answer({ text }) {
   );
 }
 
-export function AskBox({ x, month }) {
+export function AskBox({ x, period }) {
   const ai = useAIStatus();
   const [q, setQ] = useState("");
   const [thread, setThread] = useState([]); // [{ role, content }]
@@ -77,7 +80,7 @@ export function AskBox({ x, month }) {
     setThread(next); setQ(""); setBusy(true); setErr(null);
     try {
       const answer = await askAI({
-        system: "You are a thoughtful personal finance assistant inside the user's own budgeting app. Answer from the data provided, cite specific numbers, keep it under 200 words unless asked for more, and be direct. Amounts are US dollars; spending excludes transfers between the user's accounts. Data: " + buildContext(x, month),
+        system: "You are a thoughtful personal finance assistant inside the user's own personal finance app. Answer from the data provided, cite specific numbers, keep it under 200 words unless asked for more, and be direct. Amounts are US dollars; spending excludes transfers between the user's accounts. Data: " + buildContext(x, period),
         messages: next, maxTokens: 1200,
       });
       setThread([...next, { role: "assistant", content: answer }]);
@@ -88,7 +91,7 @@ export function AskBox({ x, month }) {
   if (!ai.checked) return null;
   return (
     <section className="panel" style={{ padding: 18 }}>
-      <SectionHead title="Ask about your spending" sub={ai.enabled ? `Uses ${monthLabel(month, { month: "long" })} and the five months before it` : null} />
+      <SectionHead title="Ask about your spending" sub={ai.enabled ? `Looks at ${period.label} and your last six months` : null} />
       {!ai.enabled ? (
         <p style={{ margin: 0, fontSize: 13.5, color: "var(--text-3)" }}>
           To turn this on, add a line <code>ANTHROPIC_API_KEY=your-key</code> to a file named <code>.env</code> in the ledger folder. The key stays on your computer and is never committed.

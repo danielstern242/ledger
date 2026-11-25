@@ -31,8 +31,10 @@ export function Money({ value, signed, digits, compact, className = "", tone }) 
 export const pct = (n, { signed = true, digits = 2 } = {}) =>
   n == null || Number.isNaN(n) ? "—" : `${signed ? (n > 0 ? "+" : n < 0 ? "−" : "") : ""}${Math.abs(n).toFixed(digits)}%`;
 
-export function Pct({ value, signed = true, digits, tone = true, className = "" }) {
-  const cls = tone && value != null ? (value > 0 ? "up" : value < 0 ? "down" : "muted") : "";
+// invert: for spending, where going up is bad
+export function Pct({ value, signed = true, digits, tone = true, invert = false, className = "" }) {
+  const good = invert ? value < 0 : value > 0, bad = invert ? value > 0 : value < 0;
+  const cls = tone && value != null ? (good ? "up" : bad ? "down" : "muted") : "";
   return <span className={`fig ${cls} ${className}`}>{pct(value, { signed, digits })}</span>;
 }
 

@@ -729,7 +729,6 @@ const STORES = {
   transactions: "expenses/transactions.json",
   rules: "expenses/rules.json",
   merchants: "expenses/merchants.json",
-  budgets: "expenses/budgets.json",
   profile: "expenses/profile.json",
   accounts: "accounts.json",
 };

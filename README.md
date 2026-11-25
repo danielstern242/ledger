@@ -1,10 +1,10 @@
 # Ledger
 
-A personal finance dashboard for your investments and your spending. Import positions from your brokerage and statements from your bank and cards; Ledger tracks value, performance against the S&P 500, net worth, spending, budgets and recurring bills, with live prices from Yahoo Finance. Everything runs on your own computer, and your data never leaves it.
+A personal finance dashboard for your investments and your spending. Import positions from your brokerage and statements from your bank and cards; Ledger tracks value, performance against the S&P 500, net worth, spending and recurring bills, with live prices from Yahoo Finance. Everything runs on your own computer, and your data never leaves it.
 
 - **Overview:** total value with a plain-language summary of the day, value over time (or versus the same purchases in the S&P 500), what's moving today, allocation and concentration.
 - **Holdings:** every position with weight, today's move and returns over any period; group by account or sector.
-- **Expenses:** a month at a glance (spending pace, categories against budget, top merchants), every transaction with a review queue and learned rules, budgets with suggested amounts, and trends including recurring charges.
+- **Expenses:** step through your spending week by week or month by month. Hover any chart, category or merchant to preview it, and click to drill into the charges behind it. Plus every transaction with a review queue and learned rules, and trends including recurring charges.
 - **Analysis:** value history with editable purchase dates, sector mix, best and worst performers.
 - **Research:** market indices, sectors, movers, trending tickers and news.
 
@@ -42,7 +42,7 @@ Each charge is categorized by your own rules first, then built-in patterns. Anyt
 
 ### Moving over from Money Quest
 
-`node scripts/import-money-quest.mjs path/to/money-quest-backup.json` brings over your transactions, corrections, rules, merchant names, budgets, accounts and net worth history.
+`node scripts/import-money-quest.mjs path/to/money-quest-backup.json` brings over your transactions, corrections, rules, merchant names, accounts and net worth history.
 
 ## Optional: AI
 
@@ -80,7 +80,7 @@ This runs the Vite dev server at http://localhost:5174 with hot reload, and the 
 | --- | --- |
 | `server/index.js` | Express API: quotes, history, market data, holdings file |
 | `src/app/` | App shell and theme (`App.jsx`, `theme.css`), Overview (with net worth), Holdings, the holding panel, ⌘K bar and portfolio state (`usePortfolio.js`) |
-| `src/app/expenses/` | Expenses tab: Month, Transactions, Budgets, Trends, import and AI question box; data hook `useExpenses.js` |
+| `src/app/expenses/` | Expenses tab: Spending (week/month explorer), Transactions, Trends, the drill-down pop-up (`Inspector.jsx`), import and AI question box; data hook `useExpenses.js` |
 | `src/lib/expenses/` | Categorization engine, statement parsers, spending calculations, Money Quest import |
 | `src/components/` | Shared pieces: Analysis view, value and price charts, add/edit and import dialogs |
 | `src/components/market/` | Research tab |

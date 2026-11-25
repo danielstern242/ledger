@@ -134,7 +134,9 @@ export function CashFlow({ x, onOpen }) {
         ))}
       </dl>
       <div style={{ fontSize: 13, color: "var(--text-2)", marginBottom: 10 }}>
-        {s.savingsRate != null ? <>Kept <span className={`fig ${s.saved >= 0 ? "up" : "down"}`}>{pct(s.savingsRate, { signed: false, digits: 0 })}</span> of income. </> : null}
+        {s.savingsRate != null ? (s.saved >= 0
+          ? <>Kept <span className="fig up">{pct(s.savingsRate, { signed: false, digits: 0 })}</span> of income. </>
+          : <>Spent <span className="fig down">{money(-s.saved, { hidden, digits: 0 })}</span> more than came in. </>) : null}
         Biggest categories:
       </div>
       <div style={{ display: "grid", gap: 7 }}>

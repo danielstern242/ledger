@@ -75,15 +75,6 @@ export function cumulativeByDay(rows, month) {
   return Array.from({ length: n }, (_, i) => ({ day: i + 1, value: (c += daily[i + 1]) }));
 }
 
-// Median of the previous n months' spending in a category, rounded to $5
-export function suggestedBudget(rows, month, category, n = 3) {
-  const ms = previousMonths(rows, addMonths(month, 1), n);
-  if (!ms.length) return null;
-  const vals = ms.map((m) => spendByCategory(rowsInMonth(rows, m))[category] || 0).sort((a, b) => a - b);
-  const mid = vals.length % 2 ? vals[(vals.length - 1) / 2] : (vals[vals.length / 2 - 1] + vals[vals.length / 2]) / 2;
-  return Math.round(mid / 5) * 5;
-}
-
 // Recurring charges: a merchant charged in at least 3 of the last 6 months with
 // similar amounts. Flags price changes and charges that started recently.
 const RECURRING_CATEGORIES = new Set(["Subscriptions", "Utilities", "Insurance", "Entertainment", "Fitness", "Health", "Other"]);
@@ -123,4 +114,48 @@ export function recurringCharges(rows) {
     });
   }
   return out.sort((a, b) => b.monthly - a.monthly);
+}
+
+// ─── Periods (weeks and months) ──────────────────────────────────────────────
+const pad = (n) => String(n).padStart(2, "0");
+export const isoDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const parseDay = (s) => new Date(s + "T12:00:00");
+export const addDays = (s, n) => { const d = parseDay(s); d.setDate(d.getDate() + n); return isoDate(d); };
+export const mondayOf = (s) => { const d = parseDay(s); return addDays(s, -((d.getDay() + 6) % 7)); };
+const fmtShort = (s) => parseDay(s).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+// A week runs Monday to Sunday. Months use each charge's display month, so a
+// charge moved to another month counts there.
+export function makePeriod(mode, anchor) {
+  if (mode === "week") {
+    const start = mondayOf(anchor), end = addDays(start, 6);
+    const sameMonth = start.slice(0, 7) === end.slice(0, 7);
+    return { mode, key: start, start, end, days: 7,
+      label: `${fmtShort(start)} – ${sameMonth ? parseDay(end).getDate() : fmtShort(end)}, ${end.slice(0, 4)}`,
+      short: fmtShort(start), noun: "week" };
+  }
+  const key = anchor.slice(0, 7), n = daysInMonth(key);
+  return { mode, key, start: `${key}-01`, end: `${key}-${pad(n)}`, days: n,
+    label: monthLabel(key), short: monthLabel(key, { month: "short" }), noun: "month" };
+}
+export const shiftPeriod = (P, n) => (P.mode === "week" ? makePeriod("week", addDays(P.start, 7 * n)) : makePeriod("month", addMonths(P.key, n) + "-01"));
+export const inPeriod = (r, P) => (P.mode === "month" ? r.month === P.key : r.t.date >= P.start && r.t.date <= P.end);
+export const rowsInPeriod = (rows, P) => rows.filter((r) => inPeriod(r, P));
+
+// Spending contribution of one row: charges count, refunds reduce, nothing else
+export const spendOf = (r) => (r.type === "expense" ? r.amount : r.type === "refund" ? -r.amount : 0);
+
+// Day index (0-based) of a row within its period
+export function dayIndex(r, P) {
+  if (P.mode === "month" && !r.t.date.startsWith(P.key)) return P.days - 1; // moved in from another month
+  return Math.round((parseDay(r.t.date) - parseDay(P.start)) / 86400000);
+}
+
+// The last n periods ending at P, oldest first, with spending by category
+export function periodSeries(rows, P, n) {
+  const periods = Array.from({ length: n }, (_, i) => shiftPeriod(P, i - n + 1));
+  return periods.map((p) => {
+    const by = spendByCategory(rowsInPeriod(rows, p));
+    return { period: p, byCategory: by, total: Object.values(by).reduce((a, b) => a + b, 0) };
+  });
 }

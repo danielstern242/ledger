@@ -12,15 +12,20 @@
 // Category order matters: the first eight get the fixed chart colors.
 export const CATEGORIES = [
   "Rent", "Groceries", "Dining", "Transport", "Shopping", "Subscriptions", "Entertainment", "Health",
-  "Utilities", "Insurance", "Fitness", "Cash/ATM", "Peer Payments", "Other",
+  "Travel", "Utilities", "Insurance", "Fitness", "Cash/ATM", "Peer Payments", "Other",
   "Investments", "Income", "Reimbursement",
 ];
 // Categories that count as spending
 export const SPEND_CATEGORIES = CATEGORIES.filter((c) => !["Investments", "Income", "Reimbursement"].includes(c));
+// Colors follow your own spending: your eight biggest categories (all time) get the
+// eight chart colors, the rest share a neutral. Set once per data change, so a
+// category keeps its color in every view.
+let ranking = null;
+export const setCategoryRanking = (list) => { ranking = list; };
 export const categoryColor = (c) => {
-  const i = CATEGORIES.indexOf(c);
   if (c === "Investments") return "var(--accent)";
   if (c === "Income") return "var(--up)";
+  const i = (ranking || CATEGORIES).indexOf(c);
   return i >= 0 && i < 8 ? `var(--cat-${i + 1})` : "var(--cat-other)";
 };
 
@@ -30,7 +35,8 @@ export const RULES = [
   { cat:'Fitness', p:['EQUINOX','VOLO*','VOLOSPORTS','SPORTS BASEMENT','BIG 5 SPORTING','SPORT CLIPS','BEAR VALLEY','BEAR VALLEY - RETAIL'] },
   { cat:'Groceries', p:["TRADER JOE","NICK'S SUPER MARKET","NICK S SUPER MARKET","WHOLE FOODS","WHOLEFDS","SAFEWAY","SPROUTS","GROCERY","SUPERMARKET","SMART & FINAL","COSTCO WHSE","LUCKY STORES","POLK STREET MARKET","UNION STREET PRODUCE","FALLETTI FOODS","SIERRA HILLS MARKET","EDDYS MARKET","LUKE'S LOCAL","COIT LIQUORS","7-ELEVEN"] },
   { cat:'Dining', p:['DD *DOORDASH','DOORDASH','UBER EATS','UBEREATS','GRUBHUB','SHAKE SHACK','MCDONALD','CHIPOTLE','STARBUCKS','SAN TUNG','CRUMBS','CILANTRO SF','KATSUYA','KINGBOB','BIRD HAYES','YO TAMBIEN','CAFFE CAPRICCIO','ARMK ','TST* ','IN-N-OUT','IN-N-OUTFISHERMAN','IT\'SUGAR','PRIMOS PIZZERIA','ZUNI CAFE','LEOS TACOS','POKE ORIGIN','ALIMENTO','ALAMO DRAFTHOUSE','DANNY COYLE','BUS STOP','LSU SWEETIES','NORTH BEACH CANTINA','FIDDLE FIG','FIOR DITALIA','PAULAS CAFE','GIOVANNI ITALIAN','MARA\'S ITALIAN','BOARDROOM','FLYWHEEL COFFEE','TRAD\'R SAM','PROTOCOL SF','DISPATCHING IT','RESTAURANT','TAQUERIA','CANTINA','RAMEN','SUSHI','PIZZA','COFFEE','CAFFE','CAFE ','KITCHEN','GRILL','DINER','BRUNCH','EATERY','BAKERY','BURGER','TACOS','STEAKHOUSE','BREWERY','TAVERN','BOBA','PUB '] },
-  { cat:'Transport', p:['LYFT *','PAYPAL *UBER','CLIPPER TRANSIT','SFMTA','TCB*MTA','SF MTA','ARCO#','ARCO #','SHELL OIL','CHEVRON','EXXON','BART ','CALTRAIN','PARKING','METER','LAZ PARKING','METROPOLIS PARKING','76 - FISHERMANS','COLE HARDWARE'] },
+  { cat:'Travel', p:['DELTA AIR','UNITED AIRLINES','UNITED 0','AMERICAN AIR','ALASKA AIR','SOUTHWEST AIR','JETBLUE','FRONTIER AI','SPIRIT AIRL','HAWAIIAN AIR','AIR CANADA','BRITISH AIRWAYS','LUFTHANSA','AIR FRANCE','RYANAIR','EASYJET','AIRBNB','VRBO','MARRIOTT','HILTON','HYATT','IHG','HOLIDAY INN','EXPEDIA','BOOKING.COM','HOTELS.COM','HOTEL ','PRICELINE','KAYAK','HERTZ','AVIS ','ENTERPRISE RENT','BUDGET RENT','NATIONAL CAR','TSA PRECHECK','GLOBAL ENTRY','FOREIGN TRANSACTION FEE'] },
+  { cat:'Transport', p:['76 - ','COSTCO GAS',' GAS INC','FAST N ESY','VALERO','MOBIL ','SHELL ','LYFT *','PAYPAL *UBER','CLIPPER TRANSIT','SFMTA','TCB*MTA','SF MTA','ARCO#','ARCO #','SHELL OIL','CHEVRON','EXXON','BART ','CALTRAIN','PARKING','METER','LAZ PARKING','METROPOLIS PARKING','76 - FISHERMANS','COLE HARDWARE'] },
   { cat:'Entertainment', p:['PLAYSTATION','XBOX','MICROSOFT*REALMS','STEAM ','NETFLIX','SPOTIFY','HULU','DISNEY+','PRIME VIDEO','ORACLE PARK','TICKETMASTER','STUBHUB','AMC ','FANDANGO','GAMING','TWITCH','SF BALLET','CHASE CENTER','FS *SUPERCELLSTORE','NINTENDO'] },
   { cat:'Subscriptions', p:['APPLE.COM/BILL','CLAUDE.AI','ANTHROPIC','AMAZON PRIME','MICROSOFT*','GOOGLE ONE','DROPBOX','ADOBE','NOTION','SLACK ','OPENAI','CHATGPT','SHOTGUN*'] },
   { cat:'Shopping', p:['AMAZON','AMZN.COM','WALMART','TARGET','BEST BUY','PAYRANGE','EBAY','ETSY','HOMEDEPOT','HOME DEPOT','RUGS.COM','DOLCEVITA','MARINE LAYER','LISA SAYS GAH','NIKE','FLAX ART','ABLE SCREENING'] },

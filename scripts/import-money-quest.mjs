@@ -22,7 +22,6 @@ const out = {
   "data/expenses/transactions.json": m.transactions.sort((a, b) => a.date.localeCompare(b.date)),
   "data/expenses/rules.json": m.rules,
   "data/expenses/merchants.json": m.merchants,
-  "data/expenses/budgets.json": m.budgets,
   "data/expenses/profile.json": m.profile,
   "data/accounts.json": m.accounts,
 };
@@ -31,5 +30,5 @@ for (const [rel, data] of Object.entries(out)) {
   await fs.writeFile(path.join(root, rel), line(data));
   console.log("wrote", rel);
 }
-console.log(`${m.transactions.length} transactions, ${m.rules.length} rules, ${Object.keys(m.merchants).length} merchant names, ${Object.keys(m.budgets).length} budgets`);
+console.log(`${m.transactions.length} transactions, ${m.rules.length} rules, ${Object.keys(m.merchants).length} merchant names`);
 if (m.unknownCats.length) console.log("Categories mapped to Other:", m.unknownCats.join(", "));

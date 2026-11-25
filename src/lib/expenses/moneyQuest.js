@@ -1,6 +1,6 @@
 // ─── Money Quest backup → Ledger ──────────────────────────────────────────────
 // One-time import of a "money-quest-backup-v1" file: the active transactions,
-// your corrections, learned rules, merchant names, budgets, profile, manual
+// your corrections, learned rules, merchant names, profile, manual
 // accounts and net worth snapshots. Saved profiles inside the backup (including
 // anyone else's data) are ignored.
 import { CATEGORIES, LEGACY_CATEGORY, normalizeMerchant } from "./engine.js";
@@ -48,8 +48,6 @@ export function migrateMoneyQuest(backup) {
     if (name && !merchants[key]) merchants[key] = name;
   }
 
-  const budgets = {};
-  for (const [c, v] of Object.entries(parse(k["finance-budget-v1"], {}))) if (v > 0) budgets[mapCat(c) || c] = v;
 
   const p = parse(k["finance-profile-v1"], {});
   const profile = {
@@ -63,5 +61,5 @@ export function migrateMoneyQuest(backup) {
   const accounts = defs.map((d) => ({ id: d.id, label: d.label, type: d.type, balance: pf.manualAccounts?.[d.id] ?? null, note: "Carried over from Money Quest" }));
   const snapshots = (parse(k["finance-nw-history-v1"], {}).snapshots || []).map((s) => ({ month: s.date, netWorth: s.nw, note: "Money Quest" }));
 
-  return { transactions, rules, merchants, budgets, profile, accounts: { accounts, snapshots }, unknownCats: [...unknownCats] };
+  return { transactions, rules, merchants, profile, accounts: { accounts, snapshots }, unknownCats: [...unknownCats] };
 }
