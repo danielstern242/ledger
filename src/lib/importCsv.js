@@ -146,3 +146,23 @@ export function applyImport(holdings, positions, accountOverride) {
   const next = [...holdings.map((h) => updates.get(h.id) || h), ...additions];
   return { holdings: next, changes, accounts };
 }
+
+// ─── Exact purchase dates from the brokerage's trade history (Plaid) ──────────
+// history: { since, startShares, lots: [{date, shares, cost}] } for the shares held today.
+// startShares are shares held before the history begins: their date stays yours to enter.
+// A first purchase date you typed in yourself (dateManual) is never replaced.
+export function applyHistory(h, history) {
+  if (!history) return h;
+  const lots = history.lots || [];
+  const full = !(history.startShares > 0) && lots.length > 0;
+  // Buys you recorded before the history starts still describe the older shares
+  const older = full ? [] : (h.adds || []).filter((a) => String(a.date).slice(0, 10) < history.since);
+  const next = { ...h, dates: { source: "plaid", since: history.since, startShares: history.startShares || 0 } };
+  if (full) {
+    if (!h.dateManual) next.purchaseDate = lots[0].date;
+    next.adds = lots.slice(1).map((l) => ({ date: l.date, shares: l.shares, cost: l.cost }));
+  } else {
+    next.adds = [...older, ...lots.map((l) => ({ date: l.date, shares: l.shares, cost: l.cost }))];
+  }
+  return next;
+}

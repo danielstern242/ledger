@@ -21,7 +21,8 @@ export async function fetchPortfolioTrend(holdings, range) {
     method:"POST",
     headers:{"Content-Type":"application/json"},
     body:JSON.stringify({
-      holdings:holdings.map(h=>({ticker:h.ticker,shares:h.shares,costBasis:h.costBasis,purchaseDate:h.purchaseDate||null,adds:h.adds||[]})),
+      holdings:holdings.map(h=>({ticker:h.ticker,shares:h.shares,costBasis:h.costBasis,purchaseDate:h.purchaseDate||null,adds:h.adds||[],
+        datesBefore:h.dates?.startShares>0?h.dates.since:null})),
       range,
     }),
   });

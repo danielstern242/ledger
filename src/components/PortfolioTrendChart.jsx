@@ -117,6 +117,20 @@ export function TrendStat({ label, value, pct, color, sub }) {
 // Edit purchase dates straight from the value chart. Estimated dates (inferred
 // from cost basis) can be replaced with real ones; entered initial dates can be
 // reset back to the estimate.
+const fmtDay = (d) => new Date(d + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+// Where a lot's date came from: the brokerage's trade history (Plaid), or older shares
+// the history doesn't reach (their date is yours to enter)
+function withSource(lots, enriched) {
+  return lots.map((l) => {
+    const h = enriched.find((x) => x.ticker === l.ticker && x.dates?.source === "plaid");
+    if (!h) return l;
+    const older = h.dates.startShares > 0;
+    if (l.initial) return older ? { ...l, olderThan: h.dates.since } : { ...l, fromBroker: !h.dateManual };
+    return { ...l, fromBroker: String(l.date) >= h.dates.since };
+  });
+}
+
 export function PurchaseDateEditor({ title, subtitle, lots, onClose, onSave }) {
   const today = new Date().toLocaleDateString("en-CA");
   const [draft, setDraft] = useState({}); // index -> "YYYY-MM-DD" or "" (back to estimate)
@@ -149,9 +163,10 @@ export function PurchaseDateEditor({ title, subtitle, lots, onClose, onSave }) {
                     color:estimated?"var(--text-3)":"var(--accent)",
                     border:`1px ${estimated?"dashed":"solid"} ${estimated?"var(--text-4)":"var(--accent-bd)"}`,
                     background:estimated?"transparent":"var(--accent-dim)"}}>
-                    {estimated ? "Estimated" : changed ? "Edited" : "Entered"}
+                    {estimated ? "Estimated" : changed ? "Edited" : l.fromBroker ? "From brokerage" : "Entered"}
                   </span>
                   {!l.initial && <span style={{fontSize:10,color:"var(--text-4)"}}>add-on buy</span>}
+                  {l.olderThan && <span style={{fontSize:10,color:"var(--text-4)"}}>bought before {fmtDay(l.olderThan)}</span>}
                   {l.initial && !l.inferred && !resetting && (
                     <button onClick={()=>setDraft(p=>({...p,[i]:""}))}
                       style={{fontSize:10,color:"var(--text-4)",background:"none",border:"none",padding:0,cursor:"pointer",textDecoration:"underline"}}>
@@ -271,14 +286,14 @@ export function PortfolioTrendChart({ enriched, onUpdatePurchaseDates }) {
     setEditing({
       title: "Edit purchase dates",
       subtitle: `Marker at ${fmtTrendPoint(point.t, range)}`,
-      lots: point.purchases.map(p => ({ ticker:p.ticker, shares:p.shares, inferred:p.inferred, initial:p.initial,
-        date: p.date ?? data.lots.find(l => l.ticker===p.ticker && l.initial===p.initial && l.shares===p.shares)?.date })),
+      lots: withSource(point.purchases.map(p => ({ ticker:p.ticker, shares:p.shares, inferred:p.inferred, initial:p.initial,
+        date: p.date ?? data.lots.find(l => l.ticker===p.ticker && l.initial===p.initial && l.shares===p.shares)?.date })), enriched),
     });
   };
   const openAllEditor = () => setEditing({
     title: "Purchase dates",
-    subtitle: "All positions · estimated dates are guessed from cost basis",
-    lots: [...data.lots].sort((a,b)=> (a.inferred===b.inferred ? (b.date||"").localeCompare(a.date||"") : a.inferred ? -1 : 1)),
+    subtitle: "All positions · dates from your brokerage's trade history update with each sync; estimated dates are guessed from cost basis",
+    lots: withSource([...data.lots], enriched).sort((a,b)=> (a.inferred===b.inferred ? (b.date||"").localeCompare(a.date||"") : a.inferred ? -1 : 1)),
   });
   const handleChartClick = (state) => {
     const idx = Number(state?.activeTooltipIndex ?? state?.activeIndex);

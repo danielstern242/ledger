@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { fetchProfiles, fetchQuotes } from "../lib/api.js";
 import { isMarketOpen } from "../lib/format.js";
-import { applyImport } from "../lib/importCsv.js";
+import { applyHistory, applyImport } from "../lib/importCsv.js";
 import { durableHoldings, fetchHoldingsFile, loadState, saveHoldingsFile, saveState } from "../lib/storage.js";
 
 export function usePortfolio() {
@@ -189,7 +189,7 @@ export function usePortfolio() {
       if (!mine.length) return h;
       const next = { ...h, adds: [...(h.adds || [])] };
       for (const c of mine) {
-        if (c.initial) { next.purchaseDate = c.newDate || null; continue; }
+        if (c.initial) { next.purchaseDate = c.newDate || null; next.dateManual = !!c.newDate; continue; }
         const idx = next.adds.findIndex(a => String(a.date).slice(0,10) === c.oldDate && Number(a.shares) === c.shares);
         if (idx !== -1 && c.newDate) next.adds[idx] = { ...next.adds[idx], date: c.newDate };
       }
@@ -273,6 +273,10 @@ export function usePortfolio() {
       const account = (a.mask && names.find((n) => n.endsWith(`…${a.mask}`))) || a.account;
       const r = applyImport(next, a.positions, account);
       next = r.holdings; added.push(...r.changes.added); updated += r.changes.updated.length;
+      // Exact buy dates from the brokerage's trade history
+      for (const p of a.positions.filter((x) => x.history)) {
+        next = next.map((h) => h.ticker === p.ticker && (h.account || "") === account ? applyHistory(h, p.history) : h);
+      }
     }
     setHoldings(next);
     added = [...new Set(added)];

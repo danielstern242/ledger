@@ -43,7 +43,7 @@ export function HoldingModal({holding,accounts=[],defaultAccount="",onClose,onSa
       }
     }
     onSave({...(holding||{}),ticker:ticker.trim().toUpperCase(),shares:s,costBasis:c,price:p,
-      purchaseDate:purchaseDate||null,account:account.trim()||undefined,adds,lastUpdated:new Date().toISOString().slice(0,10)});
+      purchaseDate:purchaseDate||null,dateManual:(purchaseDate||null)!==(holding?.purchaseDate||null)?!!purchaseDate:holding?.dateManual,account:account.trim()||undefined,adds,lastUpdated:new Date().toISOString().slice(0,10)});
   };
 
   return (

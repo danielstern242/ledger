@@ -132,9 +132,85 @@ export function registerPlaid(app, DATA_DIR) {
     }
   }
 
+  // ── Purchase history (exact buy dates) ──
+  // Plaid's investment transactions go back as far as the brokerage shares (Merrill: about
+  // 18 months). For each position we replay buys, sells (oldest shares first) and share
+  // adjustments (splits show up as share deliveries with no cash) to work out which buys
+  // the shares you hold today came from. Shares held before the history starts are
+  // "startShares": their date has to come from you.
+  async function fetchInvestmentTransactions(item) {
+    const end = new Date().toLocaleDateString("en-CA");
+    const start = new Date(Date.now() - 2 * 366 * 24 * 3600 * 1000).toLocaleDateString("en-CA");
+    const txns = []; let securities = [], offset = 0, total = Infinity;
+    while (offset < total) {
+      const b = await plaid("/investments/transactions/get", { access_token: item.accessToken, start_date: start, end_date: end, options: { count: 500, offset } });
+      total = b.total_investment_transactions; securities = securities.concat(b.securities);
+      txns.push(...b.investment_transactions); offset += b.investment_transactions.length;
+      if (!b.investment_transactions.length) break;
+    }
+    return { txns, securities };
+  }
+
+  function purchaseHistory({ txns }, accountId, securityIds, heldShares) {
+    const ids = new Set(securityIds);
+    const mine = txns.filter((t) => t.account_id === accountId && ids.has(t.security_id) && !t.cancel_transaction_id)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    if (!txns.length) return null;
+    const since = txns.map((t) => t.date).sort()[0];
+    const events = [];
+    for (const t of mine) {
+      const q = Math.abs(t.quantity || 0);
+      if (!q) continue;
+      if (t.type === "buy") events.push({ date: t.date, kind: "buy", shares: q, cost: t.amount > 0 ? t.amount / q : t.price });
+      else if (t.type === "sell") events.push({ date: t.date, kind: "sell", shares: q });
+      else if (t.type === "transfer" && t.amount) events.push({ date: t.date, kind: t.quantity > 0 ? "buy" : "sell", shares: q, cost: Math.abs(t.amount) / q });
+      // No cash changed hands: a split or stock dividend (Plaid's signs vary, so net them per day)
+      else if (!t.amount && !t.price) events.push({ date: t.date, kind: "adjust", shares: t.quantity });
+    }
+    const adjustByDay = {};
+    for (const e of events.filter((e) => e.kind === "adjust")) adjustByDay[e.date] = (adjustByDay[e.date] || 0) + e.shares;
+    const flow = events.filter((e) => e.kind !== "adjust").concat(Object.entries(adjustByDay).filter(([, s]) => s).map(([date, shares]) => ({ date, kind: "adjust", shares })))
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.kind === "adjust") - (b.kind === "adjust"));
+    // Adjustments can carry either sign; if the replay doesn't land on today's share count,
+    // try them flipped before giving up.
+    const replay = (sign) => {
+      const net = flow.reduce((s, e) => s + (e.kind === "buy" ? e.shares : e.kind === "sell" ? -e.shares : sign * e.shares), 0);
+      const startShares = Math.round((heldShares - net) * 10000) / 10000;
+      if (startShares < -1e-6) return null;
+      let lots = startShares > 0 ? [{ date: null, shares: startShares, cost: null }] : [];
+      for (const e of flow) {
+        if (e.kind === "buy") lots.push({ date: e.date, shares: e.shares, cost: e.cost });
+        else if (e.kind === "sell") {
+          let left = e.shares;
+          for (const l of lots) { const take = Math.min(l.shares, left); l.shares -= take; left -= take; if (left <= 1e-9) break; }
+          lots = lots.filter((l) => l.shares > 1e-9);
+        } else {
+          // Split: scale every lot held so far (prices from Yahoo are split-adjusted)
+          const before = lots.reduce((s, l) => s + l.shares, 0);
+          const f = before > 0 ? (before + sign * e.shares) / before : 1;
+          if (f <= 0) return null;
+          lots = lots.map((l) => ({ ...l, shares: l.shares * f, cost: l.cost != null ? l.cost / f : null }));
+        }
+      }
+      return { startShares, lots };
+    };
+    const r = replay(1) || replay(-1);
+    if (!r) return null;
+    const round = (n, d) => Math.round(n * 10 ** d) / 10 ** d;
+    const lots = r.lots.filter((l) => l.date).map((l) => ({ date: l.date, shares: round(l.shares, 6), cost: round(l.cost, 4) }));
+    const start = r.lots.find((l) => !l.date);
+    return { since, startShares: start ? round(start.shares, 6) : 0, lots };
+  }
+
   async function syncHoldings(item) {
     const b = await plaid("/investments/holdings/get", { access_token: item.accessToken });
     const secs = Object.fromEntries(b.securities.map((s) => [s.security_id, s]));
+    // Buy history is a nice-to-have: holdings still sync if it isn't available
+    let inv = null;
+    try { inv = await fetchInvestmentTransactions(item); }
+    catch (e) { console.warn(`plaid investment transactions (${item.institution}):`, e.code || "", e.message); }
+    // A ticker can have more than one security id over time (e.g. after a corporate action)
+    const idsFor = (ticker) => [...b.securities, ...(inv?.securities || [])].filter((s) => (s.ticker_symbol || "").toUpperCase() === ticker).map((s) => s.security_id);
     const byAccount = {};
     for (const h of b.holdings) {
       const s = secs[h.security_id] || {};
@@ -146,6 +222,7 @@ export function registerPlaid(app, DATA_DIR) {
       const name = acct ? label(item.institution, acct) : item.institution;
       (byAccount[name] ||= { account: name, mask: acct?.mask || null, positions: [] }).positions.push({
         ticker, name: s.name || "", shares: h.quantity, costBasis: Math.round(costBasis * 10000) / 10000, price,
+        ...(inv ? { history: purchaseHistory(inv, h.account_id, idsFor(ticker), h.quantity) } : {}),
       });
     }
     const accounts = Object.values(byAccount);

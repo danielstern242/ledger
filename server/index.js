@@ -132,10 +132,11 @@ async function chartCloses(ticker, period1, interval, ttlMs) {
 
 // Session whose close is nearest the average cost basis — a rough guess used
 // only when the user hasn't entered a purchase date.
-function inferPurchaseDate(daily, costBasis, earliest) {
+function inferPurchaseDate(daily, costBasis, earliest, before) {
   if (!daily?.length || !(costBasis > 0)) return null;
-  // Never guess a date before the user's earliest purchase date (from settings)
-  const window = earliest ? daily.filter((p) => p.d >= earliest) : daily;
+  // Never guess a date before the user's earliest purchase date (from settings), or on/after
+  // the start of the brokerage's trade history when these shares are older than it
+  const window = daily.filter((p) => (!earliest || p.d >= earliest) && (!before || p.d < before));
   const pts = window.length ? window : daily;
   let best = pts[0], bestDiff = Infinity;
   for (const p of pts) {
@@ -172,7 +173,7 @@ app.post("/api/portfolio/trend", async (req, res) => {
 
     const { earliestPurchaseDate: earliest = null } = await readSettings();
     const cacheKey = `trend3:${range}:${earliest}:` + JSON.stringify(
-      holdings.map((h) => [h.ticker, h.shares, h.costBasis, h.purchaseDate || null, h.adds || []])
+      holdings.map((h) => [h.ticker, h.shares, h.costBasis, h.purchaseDate || null, h.adds || [], h.datesBefore || null])
         .sort((a, b) => (a[0] < b[0] ? -1 : 1)));
 
     const data = await cached(cacheKey, cfg.intraday ? 5 * 60 * 1000 : 30 * 60 * 1000, async () => {
@@ -189,13 +190,23 @@ app.post("/api/portfolio/trend", async (req, res) => {
         } catch (e) { console.error(`trend ${range} ${t} failed:`, e.message); ranged[t] = []; }
       }));
 
-      const lots = holdings.flatMap((h) => buildLots(h, inferPurchaseDate(daily[h.ticker], Number(h.costBasis), earliest)));
+      const lots = holdings.flatMap((h) => {
+        if (h.purchaseDate) return buildLots(h, null);
+        // Guess from the price paid for the first lot (the shares not covered by recorded buys)
+        const base = buildLots(h, null).find((l) => l.initial);
+        return buildLots(h, inferPurchaseDate(daily[h.ticker], base?.cost || Number(h.costBasis), earliest, h.datesBefore || null));
+      });
 
       // Time axis: every bar timestamp (intraday) or every NY trading date (daily/weekly) in the window,
-      // starting no earlier than the first purchase so long ranges don't show years of nothing.
-      const dated = lots.map((l) => l.date).filter(Boolean).sort();
-      const firstBuy = lots.some((l) => !l.date) ? null : dated[0];
-      const firstBuyT = firstBuy ? new Date(firstBuy + "T00:00:00-05:00").getTime() - 7 * DAY_MS : 0;
+      // starting a month before the first purchase so long ranges don't show years of nothing.
+      // Positions with no price history (cash lines like DEPOSIT) never get a date and add
+      // nothing to the chart, so they don't count; an undated priced position turns the trim off.
+      const priced = lots.filter((l) => ranged[l.ticker]?.length);
+      const dated = priced.map((l) => l.date).filter(Boolean).sort();
+      const firstBuy = priced.some((l) => !l.date) ? null : dated[0];
+      const leadIn = new Date(firstBuy + "T00:00:00-05:00");
+      if (firstBuy) leadIn.setMonth(leadIn.getMonth() - 1);
+      const firstBuyT = firstBuy ? leadIn.getTime() : 0;
       const windowStart = Math.max(now - cfg.days * DAY_MS, firstBuyT);
       const axisMap = new Map();
       for (const t of tickers) {
@@ -682,7 +693,7 @@ app.put("/api/settings", async (req, res) => {
 // and every browser sees the same positions. Only durable fields are stored;
 // prices are fetched live by the client.
 const HOLDINGS_FILE = path.join(DATA_DIR, "holdings.json");
-const HOLDING_FIELDS = ["id", "ticker", "shares", "costBasis", "name", "sector", "account", "purchaseDate", "adds"];
+const HOLDING_FIELDS = ["id", "ticker", "shares", "costBasis", "name", "sector", "account", "purchaseDate", "adds", "dates", "dateManual"];
 
 const cleanHolding = (h) =>
   Object.fromEntries(HOLDING_FIELDS.filter((k) => h[k] !== undefined && h[k] !== null).map((k) => [k, h[k]]));

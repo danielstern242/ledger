@@ -13,7 +13,7 @@ export const saveState = (s) => {
 // ─── Holdings file (data/holdings.json via the API server) ────────────────────
 // The file is the source of truth for positions; localStorage only caches the
 // last-known prices, refresh time and excluded holdings for this browser.
-export const HOLDING_FIELDS = ["id","ticker","shares","costBasis","name","sector","purchaseDate","adds","account"];
+export const HOLDING_FIELDS = ["id","ticker","shares","costBasis","name","sector","purchaseDate","adds","account","dates","dateManual"];
 export const durableHoldings = (list) =>
   list.map(h=>Object.fromEntries(HOLDING_FIELDS.filter(k=>h[k]!==undefined&&h[k]!==null).map(k=>[k,h[k]])));
 // Returns {holdings, mtime}, or null when no file exists yet. Throws if the server is unreachable.
