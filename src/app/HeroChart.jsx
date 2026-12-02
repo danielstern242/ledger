@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Area, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Loader2 } from "lucide-react";
+import { Area, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Loader2, X } from "lucide-react";
 import { fetchPortfolioTrend } from "../lib/api.js";
 import { Seg, money, pct, usePrivacy } from "./ui.jsx";
 
@@ -50,6 +50,24 @@ function simulateBenchmark(series, bench) {
   });
 }
 
+// Change between two points on the chart (click and drag). Market gain leaves out new
+// purchases, as in the headline; its % is measured against the value at the start plus
+// money added along the way. The S&P 500 figure is SPY's price change over the same dates.
+function spanStats(data, bench, i, j) {
+  const a = data[Math.min(i, j)], b = data[Math.max(i, j)];
+  if (!a || !b || a === b) return null;
+  const added = b.cumPurch - a.cumPurch;
+  const market = b.cumMarket - a.cumMarket;
+  const base = a.value + added;
+  const near = (t) => { let best = null; for (const p of bench) { if (p.t <= t + 60_000) best = p; else break; } return best; };
+  const ba = near(a.t), bb = near(b.t);
+  return {
+    a, b, market, added, marketPct: base > 0 ? (market / base) * 100 : null,
+    valueChg: b.value - a.value, valuePct: a.value > 0 ? ((b.value - a.value) / a.value) * 100 : null,
+    spy: ba && bb && ba !== bb ? (bb.close / ba.close - 1) * 100 : null,
+  };
+}
+
 function ChartTip({ active, payload, mode, range, hidden }) {
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
@@ -92,8 +110,18 @@ export function HeroChart({ holdings }) {
   const [bench, setBench] = useState([]);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
+  // Click and drag on the chart to measure a period: indexes into data
+  const [sel, setSel] = useState(null); // { a, b, dragging }
+  const [wrapW, setWrapW] = useState(900); // chart width, to know if the label fits beside the window
 
   useEffect(() => { localStorage.setItem("ledger-v2-range", range); }, [range]);
+  const changeRange = (r) => { setSel(null); setRange(r); };
+  useEffect(() => {
+    if (!sel) return;
+    const onKey = (e) => { if (e.key === "Escape") setSel(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sel]);
 
   const key = useMemo(() => holdings.map((h) => `${h.ticker}:${h.shares}:${h.costBasis}:${h.purchaseDate || ""}:${JSON.stringify(h.adds || [])}`).sort().join("|"), [holdings]);
 
@@ -119,6 +147,30 @@ export function HeroChart({ holdings }) {
   }, [trend, bench]);
 
   const last = data[data.length - 1];
+  // Point under the mouse, from its x position (the plot spans the chart's width minus the y axis on the right)
+  const yAxisW = mode === "value" ? 58 : 44;
+  const idxOf = (st, e) => {
+    const wrap = e?.target?.closest?.(".recharts-wrapper");
+    if (wrap && data.length > 1 && e.clientX != null) {
+      const r = wrap.getBoundingClientRect();
+      const frac = Math.min(1, Math.max(0, (e.clientX - r.left) / (r.width - yAxisW)));
+      const t = data[0].t + frac * (data[data.length - 1].t - data[0].t);
+      let best = 0;
+      for (let i = 1; i < data.length; i++) if (Math.abs(data[i].t - t) < Math.abs(data[best].t - t)) best = i;
+      return best;
+    }
+    const n = Number(st?.activeTooltipIndex ?? st?.activeIndex);
+    return Number.isInteger(n) && n >= 0 && n < data.length ? n : null;
+  };
+  const span = sel && sel.a !== sel.b ? spanStats(data, bench, sel.a, sel.b) : null;
+  // "Jun 7 – Sep 13, 2026": year on the start only when it differs; times on the short ranges
+  const fmtSpan = (ta, tb) => {
+    const intraday = range === "5D" || range === "1M";
+    const a = new Date(ta), b = new Date(tb);
+    const f = (d, withYear) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(withYear ? { year: "numeric" } : {}),
+      ...(intraday ? { hour: "numeric", minute: "2-digit" } : {}) });
+    return `${f(a, a.getFullYear() !== b.getFullYear())} – ${f(b, true)}`;
+  };
   const words = RANGES.find((r) => r.id === range)?.words;
   const benchLast = [...data].reverse().find((d) => d.bench != null)?.bench ?? null;
   const diff = last && benchLast != null ? last.port - benchLast : null;
@@ -140,7 +192,7 @@ export function HeroChart({ holdings }) {
   return (
     <section className="panel" style={{ padding: "20px 20px 12px" }} aria-label="Portfolio value over time">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexWrap: "wrap", marginBottom: 12 }}>
-        <div style={{ minHeight: 44 }}>
+        <div style={{ flex: "1 1 320px", minWidth: 0, minHeight: 44 }}>
           {last && mode === "value" && (
             <>
               <div style={{ fontSize: 15, color: "var(--text-1)" }}>
@@ -169,22 +221,61 @@ export function HeroChart({ holdings }) {
             </>
           )}
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", flexShrink: 0 }}>
           <Seg label="Chart mode" options={MODES} value={mode} onChange={setMode} />
-          <Seg label="Time range" options={RANGES} value={range} onChange={setRange} />
+          <Seg label="Time range" options={RANGES} value={range} onChange={changeRange} />
         </div>
       </div>
 
-      <div className="v2-hero-chart" style={{ height: 300, position: "relative" }}>
+      <div className="v2-hero-chart" style={{ height: 300, position: "relative" }}
+        ref={(el) => { if (el && Math.abs(el.clientWidth - wrapW) > 4) setWrapW(el.clientWidth); }}>
         {loading && (
           <div style={{ position: "absolute", top: 8, left: 8, display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-3)", zIndex: 1 }}>
             <Loader2 size={13} style={{ animation: "spin 1s linear infinite" }} /> Loading
           </div>
         )}
         {error && !data.length && <div style={{ padding: 40, textAlign: "center", color: "var(--text-3)" }}>Couldn't load history: {error}</div>}
+        {span && (() => {
+          // Just outside the highlighted window so it never covers the selected lines: to its left
+          // when there's room, otherwise to its right (the plot is the chart's width minus the y axis)
+          const t0 = data[0].t, t1 = data[data.length - 1].t;
+          const fa = (span.a.t - t0) / (t1 - t0 || 1), fb = (span.b.t - t0) / (t1 - t0 || 1);
+          const LABEL_W = 190; // px, a little wider than the label
+          const plotW = wrapW - yAxisW;
+          const side = fa * plotW >= LABEL_W ? "left" : (1 - fb) * plotW >= LABEL_W ? "right" : "inside";
+          const pos = side === "left" ? { left: `calc(${fa} * (100% - ${yAxisW}px) - 8px)`, transform: "translateX(-100%)" }
+            : side === "right" ? { left: `calc(${fb} * (100% - ${yAxisW}px) + 8px)` }
+            : { left: `calc(${fa} * (100% - ${yAxisW}px) + 8px)` };
+          const up = span.market >= 0;
+          return (
+            <div role="status" style={{ position: "absolute", top: 10, ...pos,
+              zIndex: 2, pointerEvents: sel.dragging ? "none" : "auto", background: "var(--panel)", border: "1px solid var(--rule-strong)",
+              borderRadius: 8, padding: "7px 10px", boxShadow: "0 6px 18px var(--shadow)", whiteSpace: "nowrap", fontSize: 12 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, color: "var(--text-3)" }}>
+                <span>{fmtSpan(span.a.t, span.b.t)}</span>
+                <button type="button" onClick={() => setSel(null)} aria-label="Clear selected period"
+                  style={{ background: "none", border: "none", padding: 0, color: "var(--text-3)", cursor: "pointer", display: "flex",
+                    visibility: sel.dragging ? "hidden" : "visible" }}>
+                  <X size={13} />
+                </button>
+              </div>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 8, margin: "3px 0 2px" }}>
+                <span className={`fig ${up ? "up" : "down"}`} style={{ fontSize: 15, fontWeight: 500 }}>{money(span.market, { signed: true, digits: 0, hidden })}</span>
+                {span.marketPct != null && <span className={`fig ${up ? "up" : "down"}`} style={{ fontSize: 13 }}>{pct(span.marketPct, { digits: 1 })}</span>}
+              </div>
+              <div className="fig" style={{ color: "var(--text-2)" }}>
+                {money(span.a.value, { digits: 0, hidden })} → {money(span.b.value, { digits: 0, hidden })}
+              </div>
+            </div>
+          );
+        })()}
         {!!data.length && (
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={data} margin={{ top: 8, right: 0, bottom: 0, left: 0 }}>
+            <ComposedChart data={data} margin={{ top: 8, right: 0, bottom: 0, left: 0 }} style={{ cursor: "crosshair", userSelect: "none" }}
+              onMouseDown={(st, e) => { const i = idxOf(st, e); if (i != null) setSel({ a: i, b: i, dragging: true }); }}
+              onMouseMove={(st, e) => { if (!sel?.dragging) return; const i = idxOf(st, e); if (i != null && i !== sel.b) setSel({ ...sel, b: i }); }}
+              onMouseUp={() => { if (sel?.dragging) setSel(sel.a === sel.b ? null : { ...sel, dragging: false }); }}
+              onMouseLeave={() => { if (sel?.dragging) setSel(sel.a === sel.b ? null : { ...sel, dragging: false }); }}>
               <defs>
                 <pattern id="v2-engrave" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
                   <line x1="0" y1="0" x2="0" y2="4" stroke="var(--engrave)" strokeWidth="1" />
@@ -199,11 +290,15 @@ export function HeroChart({ holdings }) {
               </defs>
               <XAxis dataKey="t" type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={(t) => fmtTick(t, range)}
                 tick={{ fill: "var(--text-4)", fontSize: 11.5 }} axisLine={{ stroke: "var(--rule)" }} tickLine={false} minTickGap={48} />
-              <YAxis orientation="right" width={mode === "value" ? 58 : 44} domain={yDomain}
+              <YAxis orientation="right" width={yAxisW} domain={yDomain}
                 tickFormatter={(v) => (mode === "value" ? hidden ? "$•••" : (Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1000)}K`) : `${v > 0 ? "+" : ""}${v}%`)}
                 tick={{ fill: "var(--text-4)", fontSize: 11.5 }} axisLine={false} tickLine={false} tickCount={5}
                 ticks={mode === "bench" ? pctTicks : undefined} />
-              <Tooltip content={<ChartTip mode={mode} range={range} hidden={hidden} />}
+              {sel && sel.a !== sel.b && data[Math.max(sel.a, sel.b)] && (
+                <ReferenceArea x1={data[Math.min(sel.a, sel.b)].t} x2={data[Math.max(sel.a, sel.b)].t}
+                  fill="var(--accent)" fillOpacity={0.12} stroke="var(--accent)" strokeOpacity={0.5} ifOverflow="hidden" />
+              )}
+              <Tooltip content={sel?.dragging ? () => null : <ChartTip mode={mode} range={range} hidden={hidden} />}
                 cursor={{ stroke: "var(--text-3)", strokeWidth: 1, strokeDasharray: "2 3" }} />
               {mode === "value" ? (
                 <>
