@@ -260,6 +260,10 @@ summary .s{text-align:right;font-size:15px;color:#5f5747;white-space:nowrap;font
 a{color:var(--accent);text-decoration:underline;text-decoration-thickness:.5px;text-underline-offset:2px}
 .pill{display:inline-block;font-size:10px;letter-spacing:.06em;text-transform:uppercase;padding:1px 7px;border:.5px solid var(--line);color:var(--muted)}.pill.pos{color:${C.up};border-color:${C.up}}.pill.neg{color:${C.down};border-color:${C.down}}
 .leg{margin:6px 0}.leg span{display:inline-block;margin-right:14px;font-size:13px;color:var(--muted)}.leg i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:5px}
+.nr{display:none}.rt[open]~.wr,.rt[open]~* .wr,.rt[open]~.rent,.rt[open]~* .rent{display:none}.rt[open]~.nr,.rt[open]~* .nr{display:revert}
+details.rt{border:0;margin:4px 0 0}details.rt summary{justify-content:flex-start;align-items:center;gap:10px;padding:6px 0;font:600 15px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+.sw{flex:none;position:relative;width:40px;height:24px;border-radius:12px;background:var(--line);transition:background .15s}.sw::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
+details.rt[open] .sw{background:var(--accent)}details.rt[open] .sw::after{left:19px}.swh{font-weight:400;font-size:13px;color:var(--muted)}
 svg text{font-family:-apple-system,Helvetica,Arial,sans-serif}
 `;
 
@@ -274,7 +278,7 @@ const W = S.week, label = `${day(W.start)} – ${day(W.end)}`;
 const vsAvg = S.avg8 ? (W.total / S.avg8 - 1) * 100 : null;
 const monthName = day(S.month.key + "-01", { month: "long" });
 const monthPace = S.month.typToDate ? (S.month.total / S.month.typToDate - 1) * 100 : null;
-const topCharge = S.charges(W.rows)[0];
+const topCharge = S.charges(W.rows).find((r) => r.category !== "Rent"); // rent would always win
 // Always say how fresh the bank data is; flag it when it's behind the week
 const freshness = S.stale
   ? `Bank data only runs through ${day(S.lastData)}, so charges after that are missing.${syncStatus && syncStatus !== "synced" ? ` (Bank sync: ${syncStatus}.)` : ""}`
@@ -320,16 +324,23 @@ function svgPosNeg(items, { w = 640, h = 150, fmt = (v) => pct(v) }) {
   const axis = [m, 0, -m].map((v) => `<line x1="${L}" x2="${w - R}" y1="${mid - v * sc}" y2="${mid - v * sc}" stroke="${C.line}"/><text x="${L - 6}" y="${mid - v * sc + 4}" text-anchor="end" font-size="14" fill="${C.muted}">${fmt(v)}</text>`).join("");
   return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img">${axis}${bars}</svg>`;
 }
-const det = (title, sub, body, open = false) => `<details${open ? " open" : ""}><summary><span class="t">${title}</span>${sub ? `<span class="s">${sub}</span>` : ""}</summary><div class="b">${body}</div></details>`;
-const chargeRows = (rs) => `<table class="tbl">${rs.map((r) => `<tr><td class="d">${day(r.t.date)}</td><td>${esc(r.name)}${r.shared ? ` <span class="m">(your share of ${usd(r.shared.gross, 2)})</span>` : ""}${r.type === "refund" ? ' <span class="m">refund</span>' : ""}</td><td class="m">${esc(r.category)}</td><td class="n">${usd(spendOf(r), 2)}</td></tr>`).join("")}</table>`;
+const det = (title, sub, body, open = false, cls = "") => `<details${cls ? ` class="${cls}"` : ""}${open ? " open" : ""}><summary><span class="t">${title}</span>${sub ? `<span class="s">${sub}</span>` : ""}</summary><div class="b">${body}</div></details>`;
+const chargeRows = (rs) => `<table class="tbl">${rs.map((r) => `<tr${r.category === "Rent" ? ' class="rent"' : ""}><td class="d">${day(r.t.date)}</td><td>${esc(r.name)}${r.shared ? ` <span class="m">(your share of ${usd(r.shared.gross, 2)})</span>` : ""}${r.type === "refund" ? ' <span class="m">refund</span>' : ""}</td><td class="m">${esc(r.category)}</td><td class="n">${usd(spendOf(r), 2)}</td></tr>`).join("")}</table>`;
 const newsList = (m) => m.news?.length ? `<ul class="news">${m.news.map((n) => `<li><a href="${esc(n.link)}">${esc(n.title)}</a> <span class="m">${esc(n.publisher || "")} · ${new Date(n.t).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span></li>`).join("")}</ul>` : '<p class="m">No headlines this week.</p>';
 
+// Rent toggle (no scripts): .wr shows with rent, .nr without; .rent hides when rent is left out
+const both = (withRent, noRentV, tag = "span") => `<${tag} class="wr">${withRent}</${tag}><${tag} class="nr">${noRentV}</${tag}>`;
+const noRent = (by) => Object.entries(by).reduce((a, [c, v]) => (c === "Rent" ? a : a + v), 0);
+const weeksNR = S.weeks.map((w) => noRent(w.byCategory));
+const avg8NR = weeksNR.slice(-9, -1).reduce((a, b) => a + b, 0) / 8;
+const monthNR = { total: S.month.cats.reduce((a, c) => (c.c === "Rent" ? a : a + c.now), 0), lastToDay: S.month.cats.reduce((a, c) => (c.c === "Rent" ? a : a + c.lastToDay), 0) };
+const nonRent = (rs) => rs.filter((r) => r.category !== "Rent");
 const vsCls = (now, ref) => (now > ref * 1.25 + 10 ? "hi" : now < ref * 0.75 - 10 ? "lo" : "");
-const catDetails = S.cats.filter((c) => c.now !== 0).map((c) => det(esc(c.c), `<b class="${vsCls(c.now, c.avg)}">${usd(c.now)}</b>avg ${usd(c.avg)} · last wk ${usd(c.prev)}`, chargeRows(S.charges(W.rows.filter((r) => r.category === c.c))))).join("");
-const weekTable = `<div class="scroll"><table class="tbl"><tr class="h"><td>Week of</td>${S.cats.slice(0, 8).map((c) => `<td class="n">${esc(c.c)}</td>`).join("")}<td class="n">Total</td></tr>${[...S.weeks].reverse().map((w) => `<tr><td class="d">${day(w.start)}</td>${S.cats.slice(0, 8).map((c) => `<td class="n">${usd(w.byCategory[c.c] || 0)}</td>`).join("")}<td class="n"><b>${usd(w.total)}</b></td></tr>`).join("")}</table></div>`;
+const catDetails = S.cats.filter((c) => c.now !== 0).map((c) => det(esc(c.c), `<b class="${vsCls(c.now, c.avg)}">${usd(c.now)}</b>avg ${usd(c.avg)} · last wk ${usd(c.prev)}`, chargeRows(S.charges(W.rows.filter((r) => r.category === c.c))), false, c.c === "Rent" ? "rent" : "")).join("");
+const weekTable = `<div class="scroll"><table class="tbl"><tr class="h"><td>Week of</td>${S.cats.slice(0, 8).map((c) => `<td class="n${c.c === "Rent" ? " rent" : ""}">${esc(c.c)}</td>`).join("")}<td class="n">Total</td></tr>${[...S.weeks].reverse().map((w) => `<tr><td class="d">${day(w.start)}</td>${S.cats.slice(0, 8).map((c) => `<td class="n${c.c === "Rent" ? " rent" : ""}">${usd(w.byCategory[c.c] || 0)}</td>`).join("")}<td class="n"><b>${both(usd(w.total), usd(noRent(w.byCategory)))}</b></td></tr>`).join("")}</table></div>`;
 const recurringTable = `<table class="tbl"><tr class="h"><td>Charge</td><td>Category</td><td class="n">Usual</td><td>Last</td><td></td></tr>${S.recurring.filter((r) => r.active).map((r) => `<tr><td>${esc(r.name)}</td><td class="m">${esc(r.category)}</td><td class="n">${usd(r.median, 2)}</td><td class="d">${day(r.lastDate)}</td><td>${r.change ? `<span class="pill ${r.change > 0 ? "neg" : "pos"}">price ${pct(r.change, 0)}</span>` : ""}${r.isNew ? ' <span class="pill">new</span>' : ""}</td></tr>`).join("")}</table>`;
 const lm = day(S.month.lastMonth + "-15", { month: "short" });
-const momTable = `<table class="tbl"><tr class="h"><td>Category</td><td class="n">${day(S.month.key + "-15", { month: "short" })} so far</td><td class="n">${lm} by day ${S.month.dayOfMonth}</td><td class="n">${lm} total</td><td class="n">3-mo avg</td></tr>${S.month.cats.map((c) => `<tr><td>${esc(c.c)}</td><td class="n" style="color:${vsCls(c.now, c.lastToDay) === "hi" ? C.down : vsCls(c.now, c.lastToDay) === "lo" ? C.up : C.text}"><b>${usd(c.now)}</b></td><td class="n m">${usd(c.lastToDay)}</td><td class="n m">${usd(c.lastFull)}</td><td class="n m">${usd(c.avg3)}</td></tr>`).join("")}<tr class="tot"><td>Total</td><td class="n">${usd(S.month.total)}</td><td class="n">${usd(S.month.lastToDay)}</td><td class="n">${usd(S.month.months.at(-2)?.total || 0)}</td><td></td></tr></table>`;
+const momTable = `<table class="tbl"><tr class="h"><td>Category</td><td class="n">${day(S.month.key + "-15", { month: "short" })} so far</td><td class="n">${lm} by day ${S.month.dayOfMonth}</td><td class="n">${lm} total</td><td class="n">3-mo avg</td></tr>${S.month.cats.map((c) => `<tr${c.c === "Rent" ? ' class="rent"' : ""}><td>${esc(c.c)}</td><td class="n" style="color:${vsCls(c.now, c.lastToDay) === "hi" ? C.down : vsCls(c.now, c.lastToDay) === "lo" ? C.up : C.text}"><b>${usd(c.now)}</b></td><td class="n m">${usd(c.lastToDay)}</td><td class="n m">${usd(c.lastFull)}</td><td class="n m">${usd(c.avg3)}</td></tr>`).join("")}<tr class="tot"><td>Total</td><td class="n">${both(usd(S.month.total), usd(monthNR.total))}</td><td class="n">${both(usd(S.month.lastToDay), usd(monthNR.lastToDay))}</td><td class="n">${both(usd(S.month.months.at(-2)?.total || 0), usd(noRent(S.month.months.at(-2)?.by || {})))}</td><td></td></tr></table>`;
 const idx = H.daily.length ? H.daily.map((p) => ({ d: p.d, you: (p.value / H.daily[0].value) * 100, spy: p.spy && H.daily[0].spy ? (p.spy / H.daily[0].spy) * 100 : null })) : [];
 const ticks = idx.length ? [0, Math.floor(idx.length / 3), Math.floor((2 * idx.length) / 3), idx.length - 1].map((i) => [i, day(idx[i].d)]) : [];
 const top10 = H.top10.map((r, i) => det(`<b>${i + 1}. ${esc(r.ticker)}</b> <span class="m">${esc(r.name || "")}</span>`, `<b>${usd(r.value)}</b><span style="color:${tone(r.ret)}">${pct(r.ret)} · ${sUsd(r.change)}</span>`,
@@ -352,17 +363,18 @@ const report = ascii(`<!doctype html><html lang="en"><head><meta charset="utf-8"
 <section class="card"><table class="tbl"><tr class="h"><td></td><td class="n">Level</td><td class="n">Week</td></tr>${marketRows}</table></section>
 
 <h2>Spending this week</h2>
-<section class="card">${svgBars(S.weeks.map((w, i) => ({ v: w.total, label: `Week of ${day(w.start)}`, tick: i % 3 === 0 || i === S.weeks.length - 1 ? day(w.start) : "", color: i === S.weeks.length - 1 ? C.bar : C.bar2 })), { avg: S.avg8 })}</section>
+<details class="rt"><summary><span class="sw"></span><span class="swl">Leave out rent</span><span class="swh">spending and month sections</span></summary></details>
+<section class="card">${both(...[S.weeks.map((w) => w.total), weeksNR].map((vals, k) => svgBars(vals.map((v, i) => ({ v, label: `Week of ${day(S.weeks[i].start)}`, tick: i % 3 === 0 || i === S.weeks.length - 1 ? day(S.weeks[i].start) : "", color: i === S.weeks.length - 1 ? C.bar : C.bar2 })), { avg: k ? avg8NR : S.avg8 })), "div")}</section>
 ${det("By category", `${S.cats.filter((c) => c.now !== 0).length} categories`, catDetails, true)}
-${det("All charges this week", `${S.charges(W.rows).length}`, chargeRows(S.charges(W.rows)))}
-${det("Biggest charges", "top 8", chargeRows(S.charges(W.rows).slice(0, 8)))}
+${det("All charges this week", both(S.charges(W.rows).length, S.charges(nonRent(W.rows)).length), chargeRows(S.charges(W.rows)))}
+${det("Biggest charges", "top 8", both(chargeRows(S.charges(W.rows).slice(0, 8)), chargeRows(S.charges(nonRent(W.rows)).slice(0, 8)), "div"))}
 ${det("Subscriptions and bills", `${S.recurringThisWeek.length} this week`, (S.recurringThisWeek.length ? chargeRows(S.recurringThisWeek) : '<p class="m">None hit this week.</p>') + '<h3>All active recurring charges</h3>' + recurringTable)}
 ${det("Week by week", "13 weeks", weekTable)}
 
 <h2>${day(S.month.key + "-01", { month: "long", year: "numeric" })} so far</h2>
-<section class="card">${svgBars(S.month.months.map((m) => ({ v: m.total, label: m.m, tick: day(m.m + "-15", { month: "short" }) + (m.partial ? " so far" : ""), color: m.partial ? C.bar : C.bar2 })), { h: 160 })}</section>
-${det("Categories, month over month", `<b>${usd(S.month.total)}</b>vs ${usd(S.month.lastToDay)} last month`, momTable, true)}
-${det("All charges this month", `${S.charges(S.month.rows).length}`, chargeRows(S.charges(S.month.rows)))}
+<section class="card">${both(...[(m) => m.total, (m) => noRent(m.by)].map((val) => svgBars(S.month.months.map((m) => ({ v: val(m), label: m.m, tick: day(m.m + "-15", { month: "short" }) + (m.partial ? " so far" : ""), color: m.partial ? C.bar : C.bar2 })), { h: 160 })), "div")}</section>
+${det("Categories, month over month", both(`<b>${usd(S.month.total)}</b>vs ${usd(S.month.lastToDay)} last month`, `<b>${usd(monthNR.total)}</b>vs ${usd(monthNR.lastToDay)} last month`), momTable, true)}
+${det("All charges this month", both(S.charges(S.month.rows).length, S.charges(nonRent(S.month.rows)).length), chargeRows(S.charges(S.month.rows)))}
 
 <h2>Portfolio</h2>
 <section class="card"><div class="leg"><span><i style="background:${C.bar}"></i>Your portfolio</span><span><i style="background:${C.spy}"></i>S&amp;P 500</span><span>13 weeks, start = 100</span></div>
