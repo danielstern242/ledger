@@ -45,7 +45,7 @@ export function ImportStatementModal({ x, onClose, onDone }) {
         <Upload size={18} style={{ color: "var(--text-3)", marginBottom: 6 }} />
         <div style={{ fontSize: 13.5, color: "var(--text-2)" }}>{files.length ? files.map((f) => f.name).join(", ") : "Choose or drop bank and card CSVs"}</div>
         <div style={{ fontSize: 12, color: "var(--text-4)", marginTop: 4 }}>
-          Bank of America checking and credit card exports work as-is. Other banks: a CSV with Date, Description and Amount columns.
+          Download a CSV from your bank or card's website. Any file with Date, Description and Amount columns (or separate Debit and Credit columns) works; Bank of America files are recognized exactly.
         </div>
         <input ref={ref} type="file" accept=".csv,text/csv" multiple style={{ display: "none" }} onChange={(e) => { read(e.target.files); e.target.value = ""; }} />
       </div>
@@ -67,7 +67,7 @@ export function ImportStatementModal({ x, onClose, onDone }) {
       ))}
 
       <p style={{ fontSize: 12, color: "var(--text-4)", margin: "12px 0 16px" }}>
-        Tip: CSVs saved into the <code>data/inbox</code> folder import automatically the next time you open Ledger.
+        Tip: CSVs saved into the <code>inbox</code> folder inside your Ledger data folder import automatically the next time you open Ledger.
       </p>
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center" }}>
         {newCount > 0 && review > 0 && <span style={{ fontSize: 12.5, color: "var(--text-3)", marginRight: "auto" }}>{review} will need a category</span>}

@@ -20,7 +20,7 @@ export function IndexTile({ idx, onClick }) {
   const META = {
     "^GSPC":   { name: "S&P 500",      label: "Index",      clickable: false },
     "BTC-USD": { name: "Bitcoin",      label: "Crypto",     clickable: true  },
-    "SNOW":    { name: "Snowflake",    label: "Stock",      clickable: true  },
+    "^IXIC":   { name: "Nasdaq",       label: "Index",      clickable: false },
     "GC=F":    { name: "Gold Futures", label: "Commodity",  clickable: false },
     "^VIX":    { name: "Volatility",   label: "VIX",        clickable: false },
   };

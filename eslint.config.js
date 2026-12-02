@@ -5,7 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  globalIgnores(['dist', 'release']),
   {
     files: ['**/*.{js,jsx}'],
     extends: [
@@ -27,8 +27,8 @@ export default defineConfig([
     },
   },
   {
-    // The API server and scripts run in Node
-    files: ['server/**/*.js', 'scripts/**/*.{js,mjs}'],
+    // The API server, desktop app and scripts run in Node
+    files: ['server/**/*.js', 'electron/**/*.js', 'scripts/**/*.{js,mjs}'],
     languageOptions: { globals: globals.node },
   },
 ])

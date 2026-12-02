@@ -32,3 +32,6 @@ data/*
 
 # Secrets
 .env
+
+# Desktop app builds
+release/

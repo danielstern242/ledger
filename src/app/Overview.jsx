@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Upload, ChevronRight } from "lucide-react";
+import { ChevronRight, FileSpreadsheet, Landmark, LineChart } from "lucide-react";
 import { HeroChart } from "./HeroChart.jsx";
 import { NetWorth } from "./NetWorth.jsx";
 import { CashFlow } from "./CashFlow.jsx";
@@ -23,18 +23,25 @@ export function useCategoryColors(names) {
   }, [key]);
 }
 
-export function Overview({ p, ex, holdingsValue, onOpenHolding, onGoHoldings, onGoExpenses, onImport }) {
+export function Overview({ p, ex, holdingsValue, onOpenHolding, onGoHoldings, onGoExpenses, onImport, onImportStatement, onConnect }) {
   const hidden = usePrivacy();
   const { activeEnriched: active, enriched, totals, excludedIds, marketOpen } = p;
 
+  // Net worth next to this month's cash flow
+  const moneyRow = ex?.loaded && (
+    <div className="v2-duo" style={{ display: "grid", gridTemplateColumns: ex.transactions.length ? "repeat(2, minmax(0,1fr))" : "minmax(0,1fr)", gap: 20 }}>
+      <NetWorth holdingsValue={holdingsValue} x={ex} />
+      {ex.transactions.length > 0 && <CashFlow x={ex} onOpen={onGoExpenses} />}
+    </div>
+  );
+
+  // No holdings: ways to get started, plus spending and net worth if there's any
   if (!enriched.length) {
+    const hasMoney = ex?.loaded && (ex.transactions.length > 0 || (ex.accounts.accounts || []).length > 0);
     return (
-      <div className="panel" style={{ padding: "56px 24px", textAlign: "center", maxWidth: 560, margin: "40px auto" }}>
-        <h2 style={{ fontSize: 22, fontWeight: 400, margin: "0 0 8px" }}>Add your holdings to get started</h2>
-        <p style={{ color: "var(--text-3)", margin: "0 0 20px" }}>
-          Export a positions CSV from your brokerage and import it here, or add holdings one at a time.
-        </p>
-        <button className="btn btn-primary" onClick={onImport}><Upload size={14} /> Import CSV</button>
+      <div style={{ display: "grid", gap: 28, gridTemplateColumns: "minmax(0, 1fr)" }}>
+        <GetStarted compact={hasMoney} onConnect={onConnect} onImportStatement={onImportStatement} onImport={onImport} />
+        {hasMoney && moneyRow}
       </div>
     );
   }
@@ -93,15 +100,37 @@ export function Overview({ p, ex, holdingsValue, onOpenHolding, onGoHoldings, on
         <Concentration active={active} total={totals.value} />
       </div>
 
-      {ex?.loaded && (
-        <div className="v2-duo" style={{ display: "grid", gridTemplateColumns: ex.transactions.length ? "repeat(2, minmax(0,1fr))" : "minmax(0,1fr)", gap: 20 }}>
-          <NetWorth holdingsValue={holdingsValue} x={ex} />
-          {ex.transactions.length > 0 && <CashFlow x={ex} onOpen={onGoExpenses} />}
-        </div>
-      )}
+      {moneyRow}
 
       <LargestPositions active={active} total={totals.value} onOpen={onOpenHolding} onAll={onGoHoldings} count={enriched.length} />
     </div>
+  );
+}
+
+function GetStarted({ compact, onConnect, onImportStatement, onImport }) {
+  const options = [
+    { icon: Landmark, title: "Connect a bank or card", text: "Transactions and balances sync on their own through Plaid.", onClick: onConnect },
+    { icon: FileSpreadsheet, title: "Import a statement", text: "A CSV from your bank or card's website.", onClick: onImportStatement },
+    { icon: LineChart, title: "Add investments", text: "Import a positions CSV from your brokerage, or add holdings by hand.", onClick: onImport },
+  ].filter((o) => o.onClick);
+  return (
+    <section className="panel" style={{ padding: compact ? 18 : "40px 28px", textAlign: compact ? "left" : "center" }}>
+      <h2 style={{ fontSize: compact ? 15 : 22, fontWeight: compact ? 500 : 400, margin: "0 0 6px" }}>{compact ? "Add your investments" : "Welcome to Ledger"}</h2>
+      <p style={{ color: "var(--text-3)", margin: "0 0 18px", fontSize: 13.5 }}>
+        {compact ? "Add brokerage holdings to see portfolio value, performance and allocation here." : "Add some data to get started. You can use any mix of these."}
+      </p>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${compact ? 1 : options.length}, minmax(0, 1fr))`, gap: 12, maxWidth: compact ? 420 : 760, margin: compact ? 0 : "0 auto" }}>
+        {(compact ? options.slice(-1) : options).map(({ icon, title, text, onClick }) => { const Icon = icon; return (
+          <button key={title} className="v2-rowbtn" onClick={onClick}
+            style={{ display: "grid", gap: 6, justifyItems: compact ? "start" : "center", textAlign: compact ? "left" : "center", padding: 16, border: "1px solid var(--rule-strong)",
+              borderRadius: 10, background: "transparent", color: "inherit", cursor: "pointer", font: "inherit" }}>
+            <Icon size={20} style={{ color: "var(--accent)" }} />
+            <span style={{ fontWeight: 500, fontSize: 14 }}>{title}</span>
+            <span style={{ fontSize: 12.5, color: "var(--text-3)" }}>{text}</span>
+          </button>
+        ); })}
+      </div>
+    </section>
   );
 }
 

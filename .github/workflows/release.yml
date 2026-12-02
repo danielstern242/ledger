@@ -1,0 +1,42 @@
+# Builds the Mac app and attaches it to a GitHub Release.
+# Cut a release by pushing a version tag that matches package.json, e.g.:
+#   npm version 0.2.0 && git push --follow-tags
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Check the tag matches package.json
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME doesn't match package.json version $v"; exit 1; }
+
+      - run: npm ci
+
+      - name: Build Ledger.dmg (universal, ad-hoc signed)
+        run: npm run app:build
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/*.dmg \
+            --title "Ledger ${GITHUB_REF_NAME#v}" \
+            --notes "Download **Ledger-${GITHUB_REF_NAME#v}-universal.dmg** below. First time? See [how to install and open Ledger](https://github.com/${{ github.repository }}/blob/main/docs/install-mac.md)."

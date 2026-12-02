@@ -11,6 +11,8 @@ import { CommandPalette } from "./CommandPalette.jsx";
 import { HoldingPanel } from "./HoldingPanel.jsx";
 import { SettingsModal } from "./SettingsModal.jsx";
 import { ConnectionsModal } from "./ConnectionsModal.jsx";
+import { SetupWizard } from "./SetupWizard.jsx";
+import { useConfigStatus } from "./useConfigStatus.js";
 import { Holdings } from "./Holdings.jsx";
 import { Overview } from "./Overview.jsx";
 import { EXPENSE_TABS, Expenses } from "./expenses/Expenses.jsx";
@@ -54,6 +56,23 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [connOpen, setConnOpen] = useState(false);
+  // First launch: the setup wizard, until it's finished or there's already data
+  const [config, refreshConfig] = useConfigStatus();
+  const [wizardDone, setWizardDone] = useState(false);
+  const [wizardAgain, setWizardAgain] = useState(false);
+  const showWizard = wizardAgain || (!!config && !config.error && !config.setupDone && !wizardDone);
+  // The desktop app's menu (Ledger → Settings…, Run setup again…)
+  useEffect(() => {
+    const settings = () => setSettingsOpen(true), setup = () => setWizardAgain(true);
+    window.addEventListener("ledger:open-settings", settings); window.addEventListener("ledger:open-setup", setup);
+    return () => { window.removeEventListener("ledger:open-settings", settings); window.removeEventListener("ledger:open-setup", setup); };
+  }, []);
+  const finishWizard = (then) => {
+    setWizardDone(true); setWizardAgain(false); refreshConfig();
+    if (then === "connect") setConnOpen(true);
+    if (then === "statement") setStmtOpen(true);
+    if (then === "holdings") p.setModal("import");
+  };
   const [settingsVersion, setSettingsVersion] = useState(0); // remounts charts after a settings change
   const { loaded, holdings, handleRefresh, marketOpen, lastRefreshedAt, refreshing, theme, setTheme } = p;
 
@@ -152,7 +171,7 @@ export default function App() {
     { label: isDark ? "Switch to light mode" : "Switch to dark mode", icon: isDark ? Sun : Moon, run: () => setTheme(isDark ? "light" : "dark"), onClick: () => setTheme(isDark ? "light" : "dark"), keywords: "theme" },
     { label: privacy ? "Show amounts" : "Hide amounts", icon: privacy ? Eye : EyeOff, run: () => setPrivacy((x) => !x), onClick: () => setPrivacy((x) => !x), keywords: "privacy" },
     { label: "Connected accounts", icon: Landmark, run: () => setConnOpen(true), onClick: () => setConnOpen(true), keywords: "plaid bank sync connect bank of america merrill automatic" },
-    { label: "Settings", icon: Settings, run: () => setSettingsOpen(true), onClick: () => setSettingsOpen(true), keywords: "earliest purchase date preferences" },
+    { label: "Settings", icon: Settings, run: () => setSettingsOpen(true), onClick: () => setSettingsOpen(true), keywords: "earliest purchase date preferences plaid anthropic api keys connections" },
   ], [p, handleRefresh, isDark, privacy, setTheme]);
 
   const commands = useMemo(() => [
@@ -222,7 +241,8 @@ export default function App() {
 
         <main className="v2-main" key={settingsVersion}>
           {view === "overview" && <Overview p={p} ex={ex} holdingsValue={holdingsValue} onOpenHolding={openHolding} onGoHoldings={() => setView("holdings")}
-            onGoExpenses={() => go("expenses", "spending")} onImport={() => p.setModal("import")} />}
+            onGoExpenses={() => go("expenses", "spending")} onImport={() => p.setModal("import")}
+            onImportStatement={() => setStmtOpen(true)} onConnect={() => setConnOpen(true)} />}
           {view === "holdings" && <Holdings p={p} onOpenHolding={openHolding} onAdd={() => p.setModal("add")} />}
           {view === "expenses" && <Expenses x={ex} sub={expSub} setSub={setExpSub} onImport={() => setStmtOpen(true)} onConnect={() => setConnOpen(true)} onToast={toast} />}
           {view === "analysis" && (
@@ -265,6 +285,8 @@ export default function App() {
           onSaved={() => { setSettingsOpen(false); setSettingsVersion((v) => v + 1); p.setToastExiting(false); p.setToast({ type: "ok", msg: "Settings saved" }); }} />}
 
         {connOpen && <ConnectionsModal onClose={() => setConnOpen(false)} onSync={onSync} />}
+
+        {showWizard && <SetupWizard onFinish={finishWizard} />}
 
         {stmtOpen && <ImportStatementModal x={ex} onClose={() => setStmtOpen(false)}
           onDone={(added, review) => { setStmtOpen(false); toast(`Imported ${added} transaction${added === 1 ? "" : "s"}${review ? `, ${review} need a category` : ""}`); go("expenses", review ? "transactions" : "spending"); }} />}

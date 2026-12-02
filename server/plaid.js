@@ -59,7 +59,8 @@ export function registerPlaid(app, DATA_DIR) {
   const sourceOf = (a) => a.type === "credit" ? "credit" : a.type === "depository" ? (a.subtype === "savings" ? "savings" : "checking") : null;
   const label = (inst, a) => {
     const name = (a.official_name || a.name || "").replace(/\s+/g, " ").trim();
-    const brand = /merrill/i.test(inst) ? "Merrill" : /bank of america/i.test(inst) ? "BofA" : inst;
+    // Short names for a few institutions with long ones; otherwise Plaid's institution name
+    const brand = /merrill/i.test(inst) ? "Merrill" : /bank of america/i.test(inst) ? "BofA" : /^(.+?)( Bank| Financial| Investments)?$/i.exec(inst)?.[1] || inst;
     return `${brand} ${name}${a.mask ? ` …${a.mask}` : ""}`.trim();
   };
   const shortAccount = (inst, a) => ({ id: a.account_id, name: label(inst, a), mask: a.mask || null, type: a.type, subtype: a.subtype, source: sourceOf(a) });
@@ -197,7 +198,7 @@ export function registerPlaid(app, DATA_DIR) {
 
   // kind: "bank" (transactions) or "brokerage" (holdings). itemId: reconnect an existing login.
   app.post("/api/plaid/link-token", async (req, res) => {
-    if (!configured()) return res.status(400).json({ error: "Add PLAID_CLIENT_ID and PLAID_SECRET to the .env file in the ledger folder, then restart the app." });
+    if (!configured()) return res.status(400).json({ error: "Add your Plaid keys in Settings → Connections & keys first." });
     try {
       await load();
       const { kind = "bank", itemId } = req.body || {};

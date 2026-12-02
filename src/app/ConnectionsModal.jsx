@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, Landmark, LineChart, Loader2, RefreshCw } from "lucide-react";
 import { Modal } from "../components/ui.jsx";
+import { PlaidGuide, PlaidKeys } from "./KeysForm.jsx";
 
 // Plaid Link runs in Plaid's own window: your bank password goes to Plaid and your
 // bank, never to Ledger. Loaded only when you open this dialog.
@@ -30,8 +31,8 @@ const ago = (iso) => {
 };
 const NEEDS_LOGIN = new Set(["ITEM_LOGIN_REQUIRED", "PENDING_EXPIRATION", "PENDING_DISCONNECT"]);
 
-// Connected accounts: link Bank of America (cards and checking) and Merrill
-// (holdings) through Plaid; Ledger then syncs them on its own.
+// Connected accounts: link banks and cards (transactions, balances) and
+// brokerages (holdings) through Plaid; Ledger then syncs them on its own.
 export function ConnectionsModal({ onClose, onSync }) {
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(null); // "bank" | "brokerage" | itemId | "sync"
@@ -85,9 +86,9 @@ export function ConnectionsModal({ onClose, onSync }) {
         <div style={{ display: "grid", placeItems: "center", padding: 24 }}><Loader2 size={18} style={{ animation: "spin 1s linear infinite", color: "var(--text-3)" }} /></div>
       ) : !status.configured ? (
         <div style={{ fontSize: 13.5, color: "var(--text-2)", lineHeight: 1.55 }}>
-          <p style={{ marginTop: 0 }}>Ledger connects to your bank through Plaid. To turn it on, add your Plaid keys (Plaid dashboard → Developers → Keys) to a file named <code>.env</code> in the ledger folder:</p>
-          <pre style={{ background: "var(--panel-raised)", padding: "10px 12px", borderRadius: 8, fontSize: 12.5 }}>PLAID_CLIENT_ID=your-client-id{"\n"}PLAID_SECRET=your-production-secret</pre>
-          <p style={{ marginBottom: 0, color: "var(--text-3)" }}>Then restart the app. The keys stay on your computer; <code>.env</code> is never committed.</p>
+          <p style={{ marginTop: 0 }}>Ledger connects to your bank through your own Plaid account. To turn it on:</p>
+          <PlaidGuide />
+          <div style={{ marginTop: 14 }}><PlaidKeys status={null} onSaved={refresh} /></div>
         </div>
       ) : (
         <>
@@ -133,8 +134,8 @@ export function ConnectionsModal({ onClose, onSync }) {
             )}
           </div>
           <p style={{ fontSize: 12, color: "var(--text-4)", margin: "12px 0 0" }}>
-            Bank of America: one sign-in brings in your checking and credit cards. Merrill: choose Merrill in Plaid and sign in with the same Bank of America / Merrill ID.
-            Synced holdings update shares and cost in that account; positions you've sold are kept until you remove them.
+            One sign-in usually brings in all your checking accounts and cards at that bank. For a brokerage, holdings update shares and cost in the account
+            with the same last 4 digits; positions you've sold are kept until you remove them.
           </p>
         </>
       )}

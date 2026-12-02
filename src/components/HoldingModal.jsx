@@ -84,7 +84,7 @@ export function HoldingModal({holding,accounts=[],defaultAccount="",onClose,onSa
         </Field>
       </div>
       <Field label="Account" hint="Optional · imports replace holdings per account">
-        <input value={account} onChange={e=>setAccount(e.target.value)} list="holding-accounts" placeholder="e.g. Merrill CMA-Edge"
+        <input value={account} onChange={e=>setAccount(e.target.value)} list="holding-accounts" placeholder="e.g. Fidelity Brokerage"
           style={inputStyle}/>
         <datalist id="holding-accounts">{accounts.map(a=><option key={a} value={a}/>)}</datalist>
       </Field>

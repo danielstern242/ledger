@@ -3,12 +3,14 @@ import express from "express";
 import YahooFinance from "yahoo-finance2";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { readFileSync } from "node:fs";
 import { registerPlaid } from "./plaid.js";
+import { registerConfig } from "./config.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const DATA_DIR = path.join(ROOT, "data");
+// Your data: ./data when run from the project, the app's own folder in the desktop app
+const DATA_DIR = process.env.LEDGER_DATA_DIR || path.join(ROOT, "data");
 
 // Minimal .env loader (KEY=value lines) so secrets stay out of the code
 try {
@@ -21,6 +23,15 @@ try {
 const yahooFinance = new YahooFinance();
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;
+// The desktop app starts this server with a random token and gives it to its own
+// window as a cookie; requests without it (other programs, other sites) are refused.
+app.use((req, res, next) => {
+  const token = process.env.LEDGER_TOKEN;
+  if (!token) return next();
+  const sent = /(?:^|;\s*)ledger_token=([^;]+)/.exec(req.headers.cookie || "")?.[1];
+  if (sent === token) return next();
+  res.status(403).type("text").send("Open Ledger from the app.");
+});
 app.use(express.json({ limit: "1mb" }));
 
 // ─── In-memory TTL cache ──────────────────────────────────────────────────────
@@ -345,7 +356,7 @@ app.get("/api/info", async (req, res) => {
 app.get("/api/market/indices", async (req, res) => {
   try {
     const data = await cached("market:indices", 5 * 60 * 1000, async () => {
-      const symbols = ["^GSPC", "BTC-USD", "SNOW", "GC=F", "^VIX"];
+      const symbols = ["^GSPC", "^IXIC", "BTC-USD", "GC=F", "^VIX"];
       const quotes = await yahooFinance.quote(symbols);
       const qs = Array.isArray(quotes) ? quotes : [quotes];
       const day = 24 * 60 * 60 * 1000;
@@ -643,7 +654,7 @@ app.get("/api/profile", async (req, res) => {
 
 // ─── Settings (data/settings.json) ────────────────────────────────────────────
 // earliestPurchaseDate: estimated purchase dates are never placed before this.
-const SETTINGS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "settings.json");
+const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
 const SETTINGS_DEFAULTS = { earliestPurchaseDate: null };
 async function readSettings() {
   try { return { ...SETTINGS_DEFAULTS, ...JSON.parse(await fs.readFile(SETTINGS_FILE, "utf8")) }; }
@@ -670,7 +681,7 @@ app.put("/api/settings", async (req, res) => {
 // Holdings live in data/holdings.json so they can be edited by hand (or from chat)
 // and every browser sees the same positions. Only durable fields are stored;
 // prices are fetched live by the client.
-const HOLDINGS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "holdings.json");
+const HOLDINGS_FILE = path.join(DATA_DIR, "holdings.json");
 const HOLDING_FIELDS = ["id", "ticker", "shares", "costBasis", "name", "sector", "account", "purchaseDate", "adds"];
 
 const cleanHolding = (h) =>
@@ -799,12 +810,12 @@ app.post("/api/inbox/done", async (req, res) => {
 });
 
 // ─── AI (optional) ────────────────────────────────────────────────────────────
-// Set ANTHROPIC_API_KEY in .env to enable. The key never reaches the browser.
+// Add an Anthropic key in Settings (or ANTHROPIC_API_KEY in .env). It never reaches the browser.
 const AI_MODEL = () => process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
 app.get("/api/ai/status", (_req, res) => res.json({ enabled: !!process.env.ANTHROPIC_API_KEY, model: AI_MODEL() }));
 app.post("/api/ai", express.json({ limit: "5mb" }), async (req, res) => {
   const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) return res.status(400).json({ error: "Add ANTHROPIC_API_KEY to the .env file in the ledger folder to use AI features." });
+  if (!key) return res.status(400).json({ error: "Add an Anthropic key in Settings → Connections & keys to use AI features." });
   try {
     const { system, messages, maxTokens = 1500 } = req.body || {};
     const r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -821,20 +832,32 @@ app.post("/api/ai", express.json({ limit: "5mb" }), async (req, res) => {
   }
 });
 
-registerPlaid(app, DATA_DIR);
+// ─── Start ────────────────────────────────────────────────────────────────────
+// `node server/index.js` starts on PORT (3001). The desktop app calls startServer
+// itself with a free port, 127.0.0.1 only, and Keychain encryption for keys.
+export function startServer({ port = PORT, host = process.env.HOST || "127.0.0.1", encrypt, decrypt, isApp = false, version = null } = {}) {
+  registerConfig(app, DATA_DIR, { encrypt, decrypt, isApp, version });
+  registerPlaid(app, DATA_DIR);
 
-app.get("/api/health", (_req, res) => res.json({ ok: true }));
+  app.get("/api/health", (_req, res) => res.json({ ok: true }));
 
-// ─── Built app (npm start) ────────────────────────────────────────────────────
-// After `vite build`, serve the dashboard from this server so the whole app runs
-// on one port. In development Vite serves the UI and proxies /api here instead.
-const DIST_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
-app.use(express.static(DIST_DIR));
-app.use((req, res, next) => {
-  if (req.method !== "GET" || req.path.startsWith("/api")) return next();
-  res.sendFile(path.join(DIST_DIR, "index.html"), (err) => err && next());
-});
+  // After `vite build`, serve the dashboard from this server so the whole app runs
+  // on one port. In development Vite serves the UI and proxies /api here instead.
+  const DIST_DIR = path.join(ROOT, "dist");
+  app.use(express.static(DIST_DIR));
+  app.use((req, res, next) => {
+    if (req.method !== "GET" || req.path.startsWith("/api")) return next();
+    res.sendFile(path.join(DIST_DIR, "index.html"), (err) => err && next());
+  });
 
-app.listen(PORT, () => {
-  console.log(`✓ Finance API ready on http://localhost:${PORT}`);
-});
+  return new Promise((resolve, reject) => {
+    const server = app.listen(port, host, () => {
+      const actual = server.address().port;
+      console.log(`✓ Ledger ready on http://${host === "127.0.0.1" ? "localhost" : host}:${actual} (data: ${DATA_DIR})`);
+      resolve({ server, port: actual });
+    });
+    server.on("error", reject);
+  });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) startServer();

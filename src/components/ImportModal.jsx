@@ -52,7 +52,7 @@ export function ImportModal({ holdings, accounts, onClose, onApply }) {
         <Upload size={18} style={{ color: "var(--text-3)", marginBottom: 6 }} />
         <div style={{ fontSize: 13, color: "var(--text-2)" }}>{fileName || "Choose or drop a positions CSV"}</div>
         <div style={{ fontSize: 11, color: "var(--text-4)", marginTop: 4 }}>
-          Merrill exports work as-is. Other brokers: any CSV with Symbol, Quantity and a cost column.
+          Download your positions from your brokerage's website. Any CSV with Symbol, Quantity and a cost column works; Merrill files are recognized exactly.
         </div>
         <input ref={inputRef} type="file" accept=".csv,text/csv" style={{ display: "none" }}
           onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = ""; }} />
