@@ -36,7 +36,8 @@ const sUsd = (n, d = 0) => (n > 0 ? "+" : n < 0 ? "−" : "") + "$" + Math.abs(n
 const pct = (n, d = 1) => (n == null || !isFinite(n) ? "—" : (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(d) + "%");
 const day = (s, o = { month: "short", day: "numeric" }) => parseDay(s).toLocaleDateString("en-US", o);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const C = { text: "#1f1f1d", muted: "#6b6a65", line: "#e6e4dd", soft: "#f5f4ef", up: "#1d7a4f", down: "#b23a2e", bar: "#3d6fb6", bar2: "#c9c6bb", spy: "#9a978d" };
+// Editorial palette: warm paper, ink, hairline rules, terracotta accent
+const C = { text: "#24211c", muted: "#7d7360", line: "#d9ceb8", soft: "#efe7d6", paper: "#f7f2e8", up: "#2f6b3f", down: "#a3392b", bar: "#9c4a2f", bar2: "#d4c8af", spy: "#8a7f6c" };
 const tone = (n) => (n > 0 ? C.up : n < 0 ? C.down : C.muted);
 
 // ─── Optional: sync banks through a running Ledger ───────────────────────────
@@ -232,23 +233,34 @@ function svgBars(items, { w = 640, h = 180, fmtY = usd, avg }) {
 
 // ─── Report style ─────────────────────────────────────────────────────────────
 const REPORT_CSS = `
-:root{--text:${C.text};--muted:${C.muted};--line:${C.line};--soft:${C.soft};--accent:${C.bar};--bg:#fbfaf7;--card:#fff}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
-main{max-width:760px;margin:0 auto;padding:20px 16px 48px}
-.eyebrow{font-size:13px;color:var(--muted)}h1{font-size:28px;margin:2px 0 6px;letter-spacing:-.01em}h2{font-size:19px;margin:32px 0 10px}h3{font-size:14px;margin:16px 0 6px}
-.fresh{font-size:13px;color:var(--muted);margin:0 0 14px}.fresh.stale{background:#fbf3df;color:#6b4b06;padding:8px 12px;border-radius:8px}
-.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0 12px}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}.tile .k{font-size:12px;color:var(--muted)}.tile .v{font-size:24px;font-weight:600;letter-spacing:-.01em;margin:2px 0}.tile .s{font-size:12px;color:var(--muted)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:8px 0}
-.hl{margin:0;padding-left:18px}.hl li{margin:4px 0}
-details{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:8px 0;overflow:hidden}details details{border-radius:10px;margin:6px 0}
-summary{cursor:pointer;padding:12px 16px;display:flex;justify-content:space-between;align-items:baseline;gap:12px;list-style:none}summary::-webkit-details-marker{display:none}
-summary .t::before{content:"\\25B8";display:inline-block;width:16px;color:var(--muted);transition:transform .15s}details[open]>summary .t::before{transform:rotate(90deg)}summary .s{text-align:right;font-size:13px;color:var(--muted)}
-.b{padding:0 16px 14px}.tbl{width:100%;border-collapse:collapse;font-size:13px}.tbl td{padding:6px;border-top:1px solid var(--line)}.tbl .h td{color:var(--muted);border-top:0;font-size:12px}.tbl .tot td{font-weight:600;border-top:2px solid var(--line)}
+:root{--text:${C.text};--muted:${C.muted};--line:${C.line};--soft:${C.soft};--accent:${C.bar};--paper:${C.paper}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--text);font:16px/1.6 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;-webkit-text-size-adjust:100%}
+main{max-width:720px;margin:0 auto;padding:28px 20px 56px}
+.sans,.eyebrow,.tile .k,.tile .s,.fresh,summary .s,.tbl,.leg,.small,.pill,h3{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+.eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+h1{font-size:40px;line-height:1.1;font-weight:400;font-style:italic;margin:6px 0 10px;letter-spacing:-.01em}
+h2{font-size:24px;font-weight:400;margin:40px 0 4px;padding-top:12px;border-top:1.5px solid var(--text)}
+h3{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:18px 0 6px;font-weight:600}
+.fresh{font-size:12px;color:var(--muted);margin:0 0 18px}.fresh.stale{background:#f3e2c2;color:#6b4b06;padding:8px 12px}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1.5px solid var(--text);border-bottom:.5px solid var(--line);margin:8px 0 0}
+.tile{padding:14px 14px 14px 0;border-bottom:.5px solid var(--line)}.tile:nth-child(2n){padding-left:14px;border-left:.5px solid var(--line)}.tile:nth-last-child(-n+2){border-bottom:0}
+.tile .k{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}.tile .v{font-size:30px;line-height:1.2;margin:2px 0}.tile .s{font-size:12px;color:var(--muted)}
+.card{padding:8px 0;margin:4px 0}
+.hl{list-style:none;margin:18px 0 0;padding:0;font-size:16px}.hl li{padding:8px 0;border-bottom:.5px solid var(--line)}.hl li:first-child{border-top:.5px solid var(--line)}
+details{border-bottom:.5px solid var(--line)}details:first-of-type{border-top:.5px solid var(--line)}details details{border:0;border-top:.5px dotted var(--line)}
+summary{cursor:pointer;padding:11px 0;display:flex;justify-content:space-between;align-items:baseline;gap:12px;list-style:none;font-size:17px}summary::-webkit-details-marker{display:none}
+details details summary{font-size:15px;padding:8px 0 8px 14px}
+summary .t::before{content:"+";display:inline-block;width:18px;color:var(--accent);font-family:-apple-system,Helvetica,sans-serif}details[open]>summary .t::before{content:"\\2212"}
+summary .s{text-align:right;font-size:12px;color:var(--muted)}
+.b{padding:0 0 14px}details details .b{padding-left:14px}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}.tbl td{padding:6px 6px 6px 0;border-top:.5px solid var(--line)}.tbl .h td{color:var(--muted);border-top:0;font-size:10px;letter-spacing:.1em;text-transform:uppercase}.tbl .tot td{font-weight:600;border-top:1px solid var(--text)}
 .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.d{white-space:nowrap;color:var(--muted)}.m{color:var(--muted)}.small{font-size:12px;margin:6px 0 0}
-.scroll{overflow-x:auto}.news{margin:6px 0 0;padding-left:18px;font-size:13px}.news li{margin:4px 0}a{color:var(--accent);text-decoration:none}
-.pill{display:inline-block;font-size:11px;padding:1px 8px;border-radius:999px;background:var(--soft);color:var(--muted)}.pill.pos{background:#e3f1e8;color:${C.up}}.pill.neg{background:#f8e5e2;color:${C.down}}
-.leg span{display:inline-block;margin-right:14px;font-size:12px;color:var(--muted)}.leg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
+.scroll{overflow-x:auto}.news{margin:6px 0 0;padding-left:16px;font-size:15px}.news li{margin:5px 0}.news .m{font-family:-apple-system,Helvetica,sans-serif;font-size:11px}
+a{color:var(--accent);text-decoration:underline;text-decoration-thickness:.5px;text-underline-offset:2px}
+.pill{display:inline-block;font-size:10px;letter-spacing:.06em;text-transform:uppercase;padding:1px 7px;border:.5px solid var(--line);color:var(--muted)}.pill.pos{color:${C.up};border-color:${C.up}}.pill.neg{color:${C.down};border-color:${C.down}}
+.leg{margin:6px 0}.leg span{display:inline-block;margin-right:14px;font-size:11px;color:var(--muted)}.leg i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:5px}
+svg text{font-family:-apple-system,Helvetica,Arial,sans-serif}
 `;
 
 // ─── Build ────────────────────────────────────────────────────────────────────
@@ -286,13 +298,14 @@ const tiles = [
 
 // ── Email: header items only, every style inline (Gmail drops <style> blocks)
 const F = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
-const eTile = (t) => `<td width="50%" valign="top" style="padding:6px"><div style="background:${C.soft};border-radius:10px;padding:14px 16px">
-<div style="${F};font-size:12px;color:${C.muted}">${t.k}</div>
-<div style="${F};font-size:22px;font-weight:600;color:${C.text};margin:2px 0">${t.v}</div>
+const SERIF = "font-family:'Iowan Old Style',Palatino,Georgia,serif";
+const eTile = (t) => `<td width="50%" valign="top" style="padding:6px"><div style="background:${C.paper};border-top:1.5px solid ${C.text};padding:12px 4px 12px 0">
+<div style="${F};font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:${C.muted}">${t.k}</div>
+<div style="${SERIF};font-size:26px;color:${C.text};margin:2px 0">${t.v}</div>
 <div style="${F};font-size:12px;color:${t.col || C.muted}">${t.sub}</div>${t.sub2 ? `<div style="${F};font-size:12px;color:${C.muted}">${t.sub2}</div>` : ""}</div></td>`;
-const email = ascii(`<div style="${F};color:${C.text};max-width:600px;margin:0 auto">
-<div style="${F};font-size:13px;color:${C.muted}">Ledger weekly · ${label}, ${W.end.slice(0, 4)}</div>
-<div style="${F};font-size:24px;font-weight:600;margin:2px 0 8px">This week's recap</div>
+const email = ascii(`<div style="${F};color:${C.text};background:${C.paper};max-width:600px;margin:0 auto;padding:20px 14px">
+<div style="${F};font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:${C.muted}">The weekly ledger · ${label}</div>
+<div style="${SERIF};font-size:30px;font-style:italic;line-height:1.15;margin:4px 0 8px">This week's recap</div>
 <div style="${F};font-size:13px;${S.stale ? "background:#fbf3df;color:#6b4b06;padding:8px 12px;border-radius:8px" : `color:${C.muted}`};margin-bottom:8px">${freshness}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>${eTile(tiles[0])}${eTile(tiles[1])}</tr><tr>${eTile(tiles[2])}${eTile(tiles[3])}</tr></table>
 </div>`);
@@ -330,7 +343,7 @@ const nwChart = nwPoints.length >= 2 ? svgBars(nwPoints.map((p, i) => ({ v: p.v,
 
 const report = ascii(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>This week's recap · ${label}</title>
 <style>${REPORT_CSS}</style></head><body><main>
-<header><div class="eyebrow">Ledger weekly · ${label}, ${W.end.slice(0, 4)}</div><h1>This week's recap</h1><p class="fresh${S.stale ? " stale" : ""}">${freshness}</p></header>
+<header><div class="eyebrow">The weekly ledger · ${label}, ${W.end.slice(0, 4)}</div><h1>This week's recap</h1><p class="fresh${S.stale ? " stale" : ""}">${freshness}</p></header>
 <section class="tiles">${tiles.map((t) => `<div class="tile"><div class="k">${t.k}</div><div class="v">${t.v}</div><div class="s" style="color:${t.col || C.muted}">${t.sub}</div>${t.sub2 ? `<div class="s">${t.sub2}</div>` : ""}</div>`).join("")}</section>
 <section class="card"><ul class="hl">${highlights.map((x) => `<li>${x}</li>`).join("")}</ul></section>
 
