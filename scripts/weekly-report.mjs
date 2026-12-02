@@ -212,22 +212,22 @@ function netWorth(invest) {
 // ─── Charts ───────────────────────────────────────────────────────────────────
 // Email: horizontal bars made of table cells (Gmail strips SVG and scripts).
 // Report: inline SVG
-function svgLine(points, { w = 640, h = 200, series, fmtY = (v) => v.toFixed(0), labels }) {
+function svgLine(points, { w = 640, h = 180, series, fmtY = (v) => v.toFixed(0), labels }) {
   const all = points.flatMap((p) => series.map((s) => p[s.key])).filter((v) => v != null);
   let lo = Math.min(...all), hi = Math.max(...all); const pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
-  const L = 48, R = 8, T = 10, B = 24, X = (i) => L + (i / Math.max(1, points.length - 1)) * (w - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (h - T - B);
-  const grid = [0, 0.5, 1].map((f) => { const v = lo + f * (hi - lo); return `<line x1="${L}" x2="${w - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${C.line}"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="${C.muted}">${fmtY(v)}</text>`; }).join("");
-  const ticks = (labels || []).map(([i, t]) => `<text x="${X(i)}" y="${h - 6}" text-anchor="${i === 0 ? "start" : i === points.length - 1 ? "end" : "middle"}" font-size="11" fill="${C.muted}">${esc(t)}</text>`).join("");
+  const L = 44, R = 10, T = 12, B = 26, X = (i) => L + (i / Math.max(1, points.length - 1)) * (w - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (h - T - B);
+  const grid = [0, 0.5, 1].map((f) => { const v = lo + f * (hi - lo); return `<line x1="${L}" x2="${w - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${C.line}"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="14" fill="${C.muted}">${fmtY(v)}</text>`; }).join("");
+  const ticks = (labels || []).map(([i, t]) => `<text x="${X(i)}" y="${h - 6}" text-anchor="${i === 0 ? "start" : i === points.length - 1 ? "end" : "middle"}" font-size="14" fill="${C.muted}">${esc(t)}</text>`).join("");
   const lines = series.map((s) => `<polyline fill="none" stroke="${s.color}" stroke-width="${s.width || 2}" ${s.dash ? `stroke-dasharray="${s.dash}"` : ""} points="${points.map((p, i) => p[s.key] == null ? "" : `${X(i).toFixed(1)},${Y(p[s.key]).toFixed(1)}`).join(" ")}"/>`).join("");
   return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img">${grid}${ticks}${lines}</svg>`;
 }
-function svgBars(items, { w = 640, h = 180, fmtY = usd, avg }) {
+function svgBars(items, { w = 640, h = 160, fmtY = usd, avg }) {
   const max = Math.max(...items.map((x) => x.v), avg || 0, 1);
-  const L = 52, R = 8, T = 10, B = 24, bw = (w - L - R) / items.length, Y = (v) => T + (1 - v / max) * (h - T - B);
+  const L = 64, R = 8, T = 12, B = 26, bw = (w - L - R) / items.length, Y = (v) => T + (1 - v / max) * (h - T - B);
   const bars = items.map((x, i) => `<rect x="${(L + i * bw + bw * 0.15).toFixed(1)}" y="${Y(Math.max(0, x.v)).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${(h - B - Y(Math.max(0, x.v))).toFixed(1)}" rx="2" fill="${x.color || C.bar2}"><title>${esc(x.label)}: ${fmtY(x.v)}</title></rect>` +
-    (x.tick ? `<text x="${(L + i * bw + bw / 2).toFixed(1)}" y="${h - 6}" text-anchor="middle" font-size="11" fill="${C.muted}">${esc(x.tick)}</text>` : "")).join("");
-  const avgLine = avg ? `<line x1="${L}" x2="${w - R}" y1="${Y(avg)}" y2="${Y(avg)}" stroke="${C.text}" stroke-dasharray="4 4"/><text x="${w - R}" y="${Y(avg) - 4}" text-anchor="end" font-size="11" fill="${C.text}">8-week avg ${fmtY(avg)}</text>` : "";
-  const grid = [0, 0.5, 1].map((f) => `<line x1="${L}" x2="${w - R}" y1="${Y(max * f)}" y2="${Y(max * f)}" stroke="${C.line}"/><text x="${L - 6}" y="${Y(max * f) + 4}" text-anchor="end" font-size="11" fill="${C.muted}">${fmtY(max * f)}</text>`).join("");
+    (x.tick ? `<text x="${(L + i * bw + bw / 2).toFixed(1)}" y="${h - 6}" text-anchor="middle" font-size="14" fill="${C.muted}">${esc(x.tick)}</text>` : "")).join("");
+  const avgLine = avg ? `<line x1="${L}" x2="${w - R}" y1="${Y(avg)}" y2="${Y(avg)}" stroke="${C.text}" stroke-dasharray="4 4"/><text x="${w - R}" y="${Y(avg) - 4}" text-anchor="end" font-size="14" fill="${C.text}">8-week avg ${fmtY(avg)}</text>` : "";
+  const grid = [0, 0.5, 1].map((f) => `<line x1="${L}" x2="${w - R}" y1="${Y(max * f)}" y2="${Y(max * f)}" stroke="${C.line}"/><text x="${L - 6}" y="${Y(max * f) + 4}" text-anchor="end" font-size="14" fill="${C.muted}">${fmtY(max * f)}</text>`).join("");
   return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img">${grid}${bars}${avgLine}</svg>`;
 }
 
@@ -235,31 +235,31 @@ function svgBars(items, { w = 640, h = 180, fmtY = usd, avg }) {
 const REPORT_CSS = `
 :root{--text:${C.text};--muted:${C.muted};--line:${C.line};--soft:${C.soft};--accent:${C.bar};--paper:${C.paper}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--text);font:16px/1.6 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;-webkit-text-size-adjust:100%}
-main{max-width:720px;margin:0 auto;padding:28px 20px 56px}
+body{margin:0;background:var(--paper);color:var(--text);font:17px/1.5 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;-webkit-text-size-adjust:100%}
+main{max-width:720px;margin:0 auto;padding:20px 16px 40px}
 .sans,.eyebrow,.tile .k,.tile .s,.fresh,summary .s,.tbl,.leg,.small,.pill,h3{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
 .eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
-h1{font-size:40px;line-height:1.1;font-weight:400;font-style:italic;margin:6px 0 10px;letter-spacing:-.01em}
-h2{font-size:24px;font-weight:400;margin:40px 0 4px;padding-top:12px;border-top:1.5px solid var(--text)}
+h1{font-size:38px;line-height:1.1;font-weight:400;font-style:italic;margin:4px 0 6px;letter-spacing:-.01em}
+h2{font-size:25px;font-weight:400;margin:26px 0 2px;padding-top:10px;border-top:1.5px solid var(--text)}
 h3{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:18px 0 6px;font-weight:600}
-.fresh{font-size:12px;color:var(--muted);margin:0 0 18px}.fresh.stale{background:#f3e2c2;color:#6b4b06;padding:8px 12px}
+.fresh{font-size:14px;color:var(--muted);margin:0 0 10px}.fresh.stale{background:#f3e2c2;color:#6b4b06;padding:8px 12px}
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1.5px solid var(--text);border-bottom:.5px solid var(--line);margin:8px 0 0}
-.tile{padding:14px 14px 14px 0;border-bottom:.5px solid var(--line)}.tile:nth-child(2n){padding-left:14px;border-left:.5px solid var(--line)}.tile:nth-last-child(-n+2){border-bottom:0}
-.tile .k{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}.tile .v{font-size:30px;line-height:1.2;margin:2px 0}.tile .s{font-size:12px;color:var(--muted)}
-.card{padding:8px 0;margin:4px 0}
-.hl{list-style:none;margin:18px 0 0;padding:0;font-size:16px}.hl li{padding:8px 0;border-bottom:.5px solid var(--line)}.hl li:first-child{border-top:.5px solid var(--line)}
+.tile{padding:10px 12px 10px 0;border-bottom:.5px solid var(--line)}.tile:nth-child(2n){padding-left:12px;border-left:.5px solid var(--line)}.tile:nth-last-child(-n+2){border-bottom:0}
+.tile .k{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}.tile .v{font-size:34px;line-height:1.15;margin:1px 0;font-variant-numeric:tabular-nums}.tile .s{font-size:14px;color:var(--muted);font-weight:500}
+.card{padding:4px 0;margin:2px 0}
+.hl{list-style:none;margin:10px 0 0;padding:0;font-size:17px}.hl li{padding:7px 0;border-bottom:.5px solid var(--line)}.hl li:first-child{border-top:.5px solid var(--line)}
 details{border-bottom:.5px solid var(--line)}details:first-of-type{border-top:.5px solid var(--line)}details details{border:0;border-top:.5px dotted var(--line)}
-summary{cursor:pointer;padding:11px 0;display:flex;justify-content:space-between;align-items:baseline;gap:12px;list-style:none;font-size:17px}summary::-webkit-details-marker{display:none}
-details details summary{font-size:15px;padding:8px 0 8px 14px}
+summary{cursor:pointer;padding:8px 0;display:flex;justify-content:space-between;align-items:baseline;gap:10px;list-style:none;font-size:18px}summary::-webkit-details-marker{display:none}
+details details summary{font-size:17px;padding:7px 0 7px 12px}
 summary .t::before{content:"+";display:inline-block;width:18px;color:var(--accent);font-family:-apple-system,Helvetica,sans-serif}details[open]>summary .t::before{content:"\\2212"}
-summary .s{text-align:right;font-size:12px;color:var(--muted)}
-.b{padding:0 0 14px}details details .b{padding-left:14px}
-.tbl{width:100%;border-collapse:collapse;font-size:13px}.tbl td{padding:6px 6px 6px 0;border-top:.5px solid var(--line)}.tbl .h td{color:var(--muted);border-top:0;font-size:10px;letter-spacing:.1em;text-transform:uppercase}.tbl .tot td{font-weight:600;border-top:1px solid var(--text)}
-.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.d{white-space:nowrap;color:var(--muted)}.m{color:var(--muted)}.small{font-size:12px;margin:6px 0 0}
+summary .s{text-align:right;font-size:15px;color:#5f5747;white-space:nowrap;font-variant-numeric:tabular-nums}summary .s b{font-size:18px;font-weight:600;color:var(--text);margin-right:6px}summary .s .hi{color:${C.down}}summary .s .lo{color:${C.up}}
+.b{padding:0 0 10px}details details .b{padding-left:12px}
+.tbl{width:100%;border-collapse:collapse;font-size:15px}.tbl td{padding:6px 6px 6px 0;border-top:.5px solid var(--line)}.tbl .h td{color:var(--muted);border-top:0;font-size:11px;letter-spacing:.1em;text-transform:uppercase}.tbl .tot td{font-weight:600;border-top:1px solid var(--text)}
+.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.d{white-space:nowrap;color:var(--muted)}.m{color:var(--muted)}.small{font-size:13px;margin:4px 0 0}
 .scroll{overflow-x:auto}.news{margin:6px 0 0;padding-left:16px;font-size:15px}.news li{margin:5px 0}.news .m{font-family:-apple-system,Helvetica,sans-serif;font-size:11px}
 a{color:var(--accent);text-decoration:underline;text-decoration-thickness:.5px;text-underline-offset:2px}
 .pill{display:inline-block;font-size:10px;letter-spacing:.06em;text-transform:uppercase;padding:1px 7px;border:.5px solid var(--line);color:var(--muted)}.pill.pos{color:${C.up};border-color:${C.up}}.pill.neg{color:${C.down};border-color:${C.down}}
-.leg{margin:6px 0}.leg span{display:inline-block;margin-right:14px;font-size:11px;color:var(--muted)}.leg i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:5px}
+.leg{margin:6px 0}.leg span{display:inline-block;margin-right:14px;font-size:13px;color:var(--muted)}.leg i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:5px}
 svg text{font-family:-apple-system,Helvetica,Arial,sans-serif}
 `;
 
@@ -299,10 +299,10 @@ const tiles = [
 // ── Email: header items only, every style inline (Gmail drops <style> blocks)
 const F = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
 const SERIF = "font-family:'Iowan Old Style',Palatino,Georgia,serif";
-const eTile = (t) => `<td width="50%" valign="top" style="padding:6px"><div style="background:${C.paper};border-top:1.5px solid ${C.text};padding:12px 4px 12px 0">
-<div style="${F};font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:${C.muted}">${t.k}</div>
-<div style="${SERIF};font-size:26px;color:${C.text};margin:2px 0">${t.v}</div>
-<div style="${F};font-size:12px;color:${t.col || C.muted}">${t.sub}</div>${t.sub2 ? `<div style="${F};font-size:12px;color:${C.muted}">${t.sub2}</div>` : ""}</div></td>`;
+const eTile = (t) => `<td width="50%" valign="top" style="padding:6px"><div style="background:${C.paper};border-top:1.5px solid ${C.text};padding:10px 4px 10px 0">
+<div style="${F};font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:${C.muted}">${t.k}</div>
+<div style="${SERIF};font-size:30px;color:${C.text};margin:2px 0">${t.v}</div>
+<div style="${F};font-size:14px;color:${t.col || C.muted}">${t.sub}</div>${t.sub2 ? `<div style="${F};font-size:14px;color:${C.muted}">${t.sub2}</div>` : ""}</div></td>`;
 const email = ascii(`<div style="${F};color:${C.text};background:${C.paper};max-width:600px;margin:0 auto;padding:20px 14px">
 <div style="${F};font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:${C.muted}">The weekly ledger · ${label}</div>
 <div style="${SERIF};font-size:30px;font-style:italic;line-height:1.15;margin:4px 0 8px">This week's recap</div>
@@ -311,27 +311,28 @@ const email = ascii(`<div style="${F};color:${C.text};background:${C.paper};max-
 </div>`);
 
 // ── Report
-function svgPosNeg(items, { w = 640, h = 170, fmt = (v) => pct(v) }) {
+function svgPosNeg(items, { w = 640, h = 150, fmt = (v) => pct(v) }) {
   const m = Math.max(...items.map((x) => Math.abs(x.v)), 0.1);
-  const L = 44, R = 8, T = 10, B = 24, bw = (w - L - R) / items.length, mid = T + (h - T - B) / 2, sc = (h - T - B) / 2 / m;
+  const L = 58, R = 8, T = 12, B = 26, bw = (w - L - R) / items.length, mid = T + (h - T - B) / 2, sc = (h - T - B) / 2 / m;
   const bars = items.map((x, i) => { const y = x.v >= 0 ? mid - x.v * sc : mid, hh = Math.max(1, Math.abs(x.v) * sc);
     return `<rect x="${(L + i * bw + bw * 0.18).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw * 0.64).toFixed(1)}" height="${hh.toFixed(1)}" rx="2" fill="${x.v >= 0 ? C.up : C.down}" opacity="${x.last ? 1 : 0.55}"><title>${esc(x.label)}: ${fmt(x.v)}</title></rect>` +
-      (x.tick ? `<text x="${(L + i * bw + bw / 2).toFixed(1)}" y="${h - 6}" text-anchor="middle" font-size="11" fill="${C.muted}">${esc(x.tick)}</text>` : ""); }).join("");
-  const axis = [m, 0, -m].map((v) => `<line x1="${L}" x2="${w - R}" y1="${mid - v * sc}" y2="${mid - v * sc}" stroke="${C.line}"/><text x="${L - 6}" y="${mid - v * sc + 4}" text-anchor="end" font-size="11" fill="${C.muted}">${fmt(v)}</text>`).join("");
+      (x.tick ? `<text x="${(L + i * bw + bw / 2).toFixed(1)}" y="${h - 6}" text-anchor="middle" font-size="14" fill="${C.muted}">${esc(x.tick)}</text>` : ""); }).join("");
+  const axis = [m, 0, -m].map((v) => `<line x1="${L}" x2="${w - R}" y1="${mid - v * sc}" y2="${mid - v * sc}" stroke="${C.line}"/><text x="${L - 6}" y="${mid - v * sc + 4}" text-anchor="end" font-size="14" fill="${C.muted}">${fmt(v)}</text>`).join("");
   return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img">${axis}${bars}</svg>`;
 }
 const det = (title, sub, body, open = false) => `<details${open ? " open" : ""}><summary><span class="t">${title}</span>${sub ? `<span class="s">${sub}</span>` : ""}</summary><div class="b">${body}</div></details>`;
 const chargeRows = (rs) => `<table class="tbl">${rs.map((r) => `<tr><td class="d">${day(r.t.date)}</td><td>${esc(r.name)}${r.shared ? ` <span class="m">(your share of ${usd(r.shared.gross, 2)})</span>` : ""}${r.type === "refund" ? ' <span class="m">refund</span>' : ""}</td><td class="m">${esc(r.category)}</td><td class="n">${usd(spendOf(r), 2)}</td></tr>`).join("")}</table>`;
 const newsList = (m) => m.news?.length ? `<ul class="news">${m.news.map((n) => `<li><a href="${esc(n.link)}">${esc(n.title)}</a> <span class="m">${esc(n.publisher || "")} · ${new Date(n.t).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span></li>`).join("")}</ul>` : '<p class="m">No headlines this week.</p>';
 
-const catDetails = S.cats.filter((c) => c.now !== 0).map((c) => det(esc(c.c), `${usd(c.now)} <span class="m">· avg ${usd(c.avg)} · last wk ${usd(c.prev)}</span>`, chargeRows(S.charges(W.rows.filter((r) => r.category === c.c))))).join("");
+const vsCls = (now, ref) => (now > ref * 1.25 + 10 ? "hi" : now < ref * 0.75 - 10 ? "lo" : "");
+const catDetails = S.cats.filter((c) => c.now !== 0).map((c) => det(esc(c.c), `<b class="${vsCls(c.now, c.avg)}">${usd(c.now)}</b>avg ${usd(c.avg)} · last wk ${usd(c.prev)}`, chargeRows(S.charges(W.rows.filter((r) => r.category === c.c))))).join("");
 const weekTable = `<div class="scroll"><table class="tbl"><tr class="h"><td>Week of</td>${S.cats.slice(0, 8).map((c) => `<td class="n">${esc(c.c)}</td>`).join("")}<td class="n">Total</td></tr>${[...S.weeks].reverse().map((w) => `<tr><td class="d">${day(w.start)}</td>${S.cats.slice(0, 8).map((c) => `<td class="n">${usd(w.byCategory[c.c] || 0)}</td>`).join("")}<td class="n"><b>${usd(w.total)}</b></td></tr>`).join("")}</table></div>`;
 const recurringTable = `<table class="tbl"><tr class="h"><td>Charge</td><td>Category</td><td class="n">Usual</td><td>Last</td><td></td></tr>${S.recurring.filter((r) => r.active).map((r) => `<tr><td>${esc(r.name)}</td><td class="m">${esc(r.category)}</td><td class="n">${usd(r.median, 2)}</td><td class="d">${day(r.lastDate)}</td><td>${r.change ? `<span class="pill ${r.change > 0 ? "neg" : "pos"}">price ${pct(r.change, 0)}</span>` : ""}${r.isNew ? ' <span class="pill">new</span>' : ""}</td></tr>`).join("")}</table>`;
 const lm = day(S.month.lastMonth + "-15", { month: "short" });
-const momTable = `<table class="tbl"><tr class="h"><td>Category</td><td class="n">${day(S.month.key + "-15", { month: "short" })} so far</td><td class="n">${lm} by day ${S.month.dayOfMonth}</td><td class="n">${lm} total</td><td class="n">3-mo avg</td></tr>${S.month.cats.map((c) => `<tr><td>${esc(c.c)}</td><td class="n"><b>${usd(c.now)}</b></td><td class="n" style="color:${c.now > c.lastToDay * 1.2 + 10 ? C.down : C.muted}">${usd(c.lastToDay)}</td><td class="n m">${usd(c.lastFull)}</td><td class="n m">${usd(c.avg3)}</td></tr>`).join("")}<tr class="tot"><td>Total</td><td class="n">${usd(S.month.total)}</td><td class="n">${usd(S.month.lastToDay)}</td><td class="n">${usd(S.month.months.at(-2)?.total || 0)}</td><td></td></tr></table>`;
+const momTable = `<table class="tbl"><tr class="h"><td>Category</td><td class="n">${day(S.month.key + "-15", { month: "short" })} so far</td><td class="n">${lm} by day ${S.month.dayOfMonth}</td><td class="n">${lm} total</td><td class="n">3-mo avg</td></tr>${S.month.cats.map((c) => `<tr><td>${esc(c.c)}</td><td class="n" style="color:${vsCls(c.now, c.lastToDay) === "hi" ? C.down : vsCls(c.now, c.lastToDay) === "lo" ? C.up : C.text}"><b>${usd(c.now)}</b></td><td class="n m">${usd(c.lastToDay)}</td><td class="n m">${usd(c.lastFull)}</td><td class="n m">${usd(c.avg3)}</td></tr>`).join("")}<tr class="tot"><td>Total</td><td class="n">${usd(S.month.total)}</td><td class="n">${usd(S.month.lastToDay)}</td><td class="n">${usd(S.month.months.at(-2)?.total || 0)}</td><td></td></tr></table>`;
 const idx = H.daily.length ? H.daily.map((p) => ({ d: p.d, you: (p.value / H.daily[0].value) * 100, spy: p.spy && H.daily[0].spy ? (p.spy / H.daily[0].spy) * 100 : null })) : [];
 const ticks = idx.length ? [0, Math.floor(idx.length / 3), Math.floor((2 * idx.length) / 3), idx.length - 1].map((i) => [i, day(idx[i].d)]) : [];
-const top10 = H.top10.map((r, i) => det(`<b>${i + 1}. ${esc(r.ticker)}</b> <span class="m">${esc(r.name || "")}</span>`, `${usd(r.value)} · <span style="color:${tone(r.ret)}">${pct(r.ret)} · ${sUsd(r.change)}</span>`,
+const top10 = H.top10.map((r, i) => det(`<b>${i + 1}. ${esc(r.ticker)}</b> <span class="m">${esc(r.name || "")}</span>`, `<b>${usd(r.value)}</b><span style="color:${tone(r.ret)}">${pct(r.ret)} · ${sUsd(r.change)}</span>`,
   `<p class="m">${r.weight.toFixed(1)}% of portfolio · total gain <span style="color:${tone(r.gain)}">${sUsd(r.gain)}${r.gainPct == null ? "" : ` (${pct(r.gainPct, 0)})`}</span></p>${notes[r.ticker] ? `<p>${esc(notes[r.ticker])}</p>` : ""}${newsList(r)}`)).join("");
 const holdTable = `<div class="scroll"><table class="tbl"><tr class="h"><td>Ticker</td><td>Name</td><td class="n">Value</td><td class="n">Weight</td><td class="n">Week</td><td class="n">Week $</td><td class="n">Total gain</td></tr>${H.rows.map((r) => `<tr><td><b>${esc(r.ticker)}</b></td><td class="m">${esc(r.name || "")}${r.cash ? " (cash)" : r.priced ? "" : " (no price)"}</td><td class="n">${usd(r.value)}</td><td class="n">${r.weight.toFixed(1)}%</td><td class="n" style="color:${tone(r.ret)}">${pct(r.ret)}</td><td class="n" style="color:${tone(r.change)}">${sUsd(r.change)}</td><td class="n" style="color:${tone(r.gain)}">${sUsd(r.gain)}</td></tr>`).join("")}</table></div>`;
 const tradesBody = H.trades == null ? '<p class="m">Tracking starts this week: next Sunday\'s report will list any buys and sells since today.</p>'
@@ -360,7 +361,7 @@ ${det("Week by week", "13 weeks", weekTable)}
 
 <h2>${day(S.month.key + "-01", { month: "long", year: "numeric" })} so far</h2>
 <section class="card">${svgBars(S.month.months.map((m) => ({ v: m.total, label: m.m, tick: day(m.m + "-15", { month: "short" }) + (m.partial ? " so far" : ""), color: m.partial ? C.bar : C.bar2 })), { h: 160 })}</section>
-${det("Categories, month over month", `${usd(S.month.total)} vs ${usd(S.month.lastToDay)} last month by day ${S.month.dayOfMonth}`, momTable, true)}
+${det("Categories, month over month", `<b>${usd(S.month.total)}</b>vs ${usd(S.month.lastToDay)} last month`, momTable, true)}
 ${det("All charges this month", `${S.charges(S.month.rows).length}`, chargeRows(S.charges(S.month.rows)))}
 
 <h2>Portfolio</h2>
@@ -376,7 +377,7 @@ ${det("Weekly values", "13 weeks", `<table class="tbl"><tr class="h"><td>Week en
 
 <h2>Net worth</h2>
 <section class="card">${nwChart}<p class="m small">${NW.snapshots.length < 12 ? `Monthly snapshots from Ledger (${NW.snapshots.length} so far; the chart grows to 12 months).` : "Last 12 months, from Ledger's monthly snapshots."}</p></section>
-${det("Accounts", usd(NW.total), `<table class="tbl"><tr><td>Investments (holdings)</td><td class="n">${usd(H.total)}</td></tr>${NW.accts.map((a) => `<tr><td>${esc(a.label)} <span class="m">${esc(a.type)}</span></td><td class="n" style="color:${a.signed < 0 ? C.down : C.text}">${usd(a.signed)}</td></tr>`).join("")}<tr class="tot"><td>Net worth</td><td class="n">${usd(NW.total)}</td></tr></table>`)}
+${det("Accounts", `<b>${usd(NW.total)}</b>`, `<table class="tbl"><tr><td>Investments (holdings)</td><td class="n">${usd(H.total)}</td></tr>${NW.accts.map((a) => `<tr><td>${esc(a.label)} <span class="m">${esc(a.type)}</span></td><td class="n" style="color:${a.signed < 0 ? C.down : C.text}">${usd(a.signed)}</td></tr>`).join("")}<tr class="tot"><td>Net worth</td><td class="n">${usd(NW.total)}</td></tr></table>`)}
 </main></body></html>`);
 
 const reportName = `report-${END}.html`;
