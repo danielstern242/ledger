@@ -43,5 +43,10 @@
   },
   "description": "A personal finance dashboard for your investments and spending. Your data stays on your computer.",
   "main": "electron/main.js",
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/danielstern242/ledger.git"
+  },
+  "homepage": "https://github.com/danielstern242/ledger"
 }
