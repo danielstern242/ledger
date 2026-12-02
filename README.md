@@ -58,6 +58,10 @@ Paste an Anthropic API key in setup or **Settings → Connections & keys** to as
 
 The performance charts need to know when you bought each position. You can enter exact dates on the Analysis page (Edit purchase dates). Where there isn't one, Ledger estimates it as the day the price was closest to your average cost. Set **Settings → Earliest purchase date** to when you started investing so estimates never land before then.
 
+### Weekly report
+
+`node scripts/weekly-report.mjs` builds a summary of the last 7 days (ending yesterday) into `data/reports/`: an email-safe `email.html`, a full `report-<date>.html` with dropdowns and charts (no scripts, so it opens anywhere), and `summary.json`. It covers spending against prior weeks, your 8-week average and your budgets, the month so far, every holding's week against the S&P 500, net worth, and news for the biggest movers. Options: `--end YYYY-MM-DD` for another week, `--out DIR`, and `--sync` to have a running Ledger sync your banks first. An optional `data/reports/notes.json` (`{"TICKER": "why it moved"}`) adds notes to the movers. Portfolio history uses today's share counts, so earlier weeks are estimates. Only ticker symbols leave your computer (for prices and news).
+
 ## Developing Ledger
 
 You need [Node.js](https://nodejs.org) 20.19 or newer.
