@@ -150,9 +150,32 @@ export function matchUserRule(desc, rules) {
   return null;
 }
 
+// ─── Plaid's category (synced transactions only) ──────────────────────────────
+// Plaid tags each transaction with a detailed category and a confidence level.
+// Mapped to Ledger's categories; checked first by exact code, then by prefix.
+// Unmapped codes (bank fees, government, most personal care) fall through to Other.
+const PFC_MAP = [
+  ["LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", "TRANSFER"],
+  ["TRANSFER_IN_SAVINGS", "TRANSFER"], ["TRANSFER_OUT_SAVINGS", "TRANSFER"],
+  ["TRANSFER_IN_INVESTMENT_AND_RETIREMENT_FUNDS", "Investments"], ["TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS", "Investments"],
+  ["TRANSFER_OUT_WITHDRAWAL", "Cash/ATM"], ["BANK_FEES_ATM_FEES", "Cash/ATM"], ["BANK_FEES_FOREIGN_TRANSACTION_FEES", "Travel"],
+  ["INCOME_", "Income"],
+  ["FOOD_AND_DRINK_GROCERIES", "Groceries"], ["FOOD_AND_DRINK_BEER_WINE_AND_LIQUOR", "Groceries"], ["FOOD_AND_DRINK_", "Dining"],
+  ["ENTERTAINMENT_", "Entertainment"],
+  ["GENERAL_MERCHANDISE_", "Shopping"], ["HOME_IMPROVEMENT_", "Shopping"],
+  ["MEDICAL_", "Health"], ["PERSONAL_CARE_GYMS_AND_FITNESS_CENTERS", "Fitness"],
+  ["GENERAL_SERVICES_INSURANCE", "Insurance"], ["GENERAL_SERVICES_AUTOMOTIVE", "Transport"],
+  ["TRANSPORTATION_", "Transport"], ["TRAVEL_", "Travel"],
+  ["RENT_AND_UTILITIES_RENT", "Rent"], ["RENT_AND_UTILITIES_", "Utilities"],
+];
+export const plaidCategory = (pfc) => (pfc && PFC_MAP.find(([k]) => k.endsWith("_") ? pfc.startsWith(k) : pfc === k)?.[1]) || null;
+// Plaid's category is applied on its own only when Plaid is confident; otherwise it's a suggestion
+export const plaidConfident = (t) => t?.pfcConf === "VERY_HIGH" || t?.pfcConf === "HIGH";
+
 // Category for a description. Order: transfers (always excluded), your rules,
-// built-in rules, then the rent / reimbursement keywords from your profile.
-export function categorize(desc, rules, profile = {}) {
+// built-in rules, the rent / reimbursement keywords from your profile, then (for
+// synced transactions) Plaid's category when it's confident. hint = the transaction.
+export function categorize(desc, rules, profile = {}, hint = null) {
   const up = (desc || "").toUpperCase();
   const transfer = RULES.find((r) => r.cat === "TRANSFER");
   if (transfer.p.some((p) => up.includes(p.toUpperCase()))) return "TRANSFER";
@@ -162,6 +185,7 @@ export function categorize(desc, rules, profile = {}) {
   const kw = (k) => (k || "").trim().toUpperCase();
   if (kw(profile.reimbursementKeyword) && up.includes(kw(profile.reimbursementKeyword))) return "Reimbursement";
   if (kw(profile.rentKeyword) && up.includes(kw(profile.rentKeyword))) return "Rent";
+  if (hint?.pfc && plaidConfident(hint)) return plaidCategory(hint.pfc) || "Other";
   return "Other";
 }
 
@@ -183,14 +207,14 @@ export function txnType(t, profile = {}) {
 }
 
 // Card payments and account-to-account moves are left out entirely at import.
-export const isTransfer = (desc, amount, source, rules, profile) =>
-  categorize(desc, rules, profile) === "TRANSFER" || (source === "credit" && amount > 0 && /PAYMENT|THANK YOU/i.test(desc || ""));
+export const isTransfer = (desc, amount, source, rules, profile, hint = null) =>
+  categorize(desc, rules, profile, hint) === "TRANSFER" || (source === "credit" && amount > 0 && /PAYMENT|THANK YOU/i.test(desc || ""));
 
 // Re-run categorization on everything you haven't set by hand. Returns a new array.
 export function recategorize(txns, rules, profile) {
   return txns.map((t) => {
     if (t.locked) return t;
-    const cat = categorize(t.description, rules, profile);
+    const cat = categorize(t.description, rules, profile, t);
     if (cat === "TRANSFER" || cat === t.category) return t;
     return { ...t, category: cat, needsReview: cat === "Other" ? t.needsReview : undefined };
   });
@@ -230,12 +254,15 @@ export const monthOf = (t) => t.month || t.date.slice(0, 7);
 export function analyze(txns, profile, merchantNames = {}) {
   const typed = txns.map((t) => ({ t, type: txnType(t, profile) }));
   const { share, absorbed } = pairReimbursements(txns, typed);
+  const fromPlaid = plaidMerchants(txns);
   const rows = [];
   for (const { t, type } of typed) {
     if (absorbed.has(t.id)) continue;
     const merchant = normalizeMerchant(t.description);
-    const name = merchantNames[merchant] || merchantNames[normDesc(t.description).slice(0, 60)] || prettyMerchant(merchant);
-    const base = { t, type, month: monthOf(t), merchant, name };
+    const plaid = fromPlaid.get(merchant);
+    // Your name for the merchant wins, then Plaid's, then the cleaned-up description
+    const name = merchantNames[merchant] || merchantNames[normDesc(t.description).slice(0, 60)] || plaid?.name || prettyMerchant(merchant);
+    const base = { t, type, month: monthOf(t), merchant, name, logo: t.logo || plaid?.logo || null };
     const gross = Math.abs(t.amount);
     const amount = share.has(t.id) ? share.get(t.id) : gross;
     if (t.splits?.length && type === "expense") {
@@ -247,6 +274,18 @@ export function analyze(txns, profile, merchantNames = {}) {
     }
   }
   return rows;
+}
+
+// Plaid's merchant name and logo per cleaned-up merchant, so older imported charges
+// from the same merchant pick them up too. The most recent synced charge wins.
+function plaidMerchants(txns) {
+  const out = new Map();
+  for (const t of txns) {
+    if (!t.merchantName && !t.logo) continue;
+    const m = normalizeMerchant(t.description), prev = out.get(m);
+    if (!prev || t.date >= prev.date) out.set(m, { name: t.merchantName || prev?.name, logo: t.logo || prev?.logo, date: t.date });
+  }
+  return out;
 }
 
 const SMALL = new Set(["OF", "AND", "THE", "A", "AT", "IN", "FOR", "ON", "TO"]);

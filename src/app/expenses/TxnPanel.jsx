@@ -1,11 +1,20 @@
 import { useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { CATEGORIES, SPEND_CATEGORIES } from "../../lib/expenses/engine.js";
+import { CATEGORIES, SPEND_CATEGORIES, plaidCategory } from "../../lib/expenses/engine.js";
 import { addMonths, monthLabel } from "../../lib/expenses/stats.js";
 import { money, usePrivacy } from "../ui.jsx";
-import { CategorySelect } from "./Transactions.jsx";
+import { CategorySelect, MerchantLogo } from "./Transactions.jsx";
 
 const fmt = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "long", day: "numeric", year: "numeric" });
+
+// What Plaid thought this was, e.g. "Bank's category: food and drink, groceries (high confidence)"
+const pfcHint = (t) => {
+  if (!t.pfc) return undefined;
+  const words = t.pfc.toLowerCase().replace(/_/g, " ");
+  const mapped = plaidCategory(t.pfc);
+  const conf = t.pfcConf ? ` (${t.pfcConf.toLowerCase().replace("_", " ")} confidence)` : "";
+  return `Bank's category: ${words}${conf}${mapped && mapped !== "TRANSFER" && mapped !== t.category ? `. Suggests ${mapped}` : ""}`;
+};
 
 // Detail and editing for one transaction
 export function TxnPanel({ x, r, onCategory }) {
@@ -35,7 +44,7 @@ export function TxnPanel({ x, r, onCategory }) {
   return (
     <div style={{ padding: "22px 22px 28px", display: "grid", gap: 18 }}>
       <div style={{ paddingRight: 36 }}>
-        <h2 style={{ margin: 0, fontSize: 22, fontWeight: 500 }}>{r.name}</h2>
+        <h2 style={{ margin: 0, fontSize: 22, fontWeight: 500, display: "flex", alignItems: "center", gap: 10 }}><MerchantLogo src={r.logo} size={26} />{r.name}</h2>
         <div style={{ color: "var(--text-3)", fontSize: 12.5, marginTop: 4, wordBreak: "break-word" }}>{t.description}</div>
       </div>
       <div>
@@ -44,7 +53,7 @@ export function TxnPanel({ x, r, onCategory }) {
         {r.shared && <div style={{ color: "var(--text-2)", fontSize: 13, marginTop: 4 }}>Your share after reimbursement: {money(r.shared.yours, { hidden })}</div>}
       </div>
 
-      <Row label="Category"><CategorySelect value={t.category} onChange={onCategory} /></Row>
+      <Row label="Category" hint={pfcHint(t)}><CategorySelect value={t.category} onChange={onCategory} /></Row>
 
       <Row label="Merchant name" hint={`Shown for every "${r.merchant}" charge`}>
         <input value={name} placeholder={r.name} onChange={(e) => setName(e.target.value)} onBlur={() => name !== (x.merchants[r.merchant] || "") && x.setMerchantName(r.merchant, name)}

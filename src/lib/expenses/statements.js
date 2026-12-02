@@ -80,12 +80,77 @@ export function mergeStatement(existing, parsed, { rules, profile, account }) {
   const haveLoose = new Set(existing.map((t) => `${t.date}|${normDesc(t.description)}|${t.amount}`));
   const added = [];
   let skippedTransfers = 0, duplicates = 0;
+  // Once an account syncs automatically, CSV rows from the first synced day on are already there
+  const synced = syncStart(existing);
   for (const r of withIds(parsed.rows)) {
     if (isTransfer(r.description, r.amount, r.source, rules, profile)) { skippedTransfers++; continue; }
+    if (synced[r.source] && r.date >= synced[r.source]) { duplicates++; continue; }
     if (have.has(r.id) || (!r.refId && haveLoose.has(`${r.date}|${normDesc(r.description)}|${r.amount}`) && !r.id.includes("#"))) { duplicates++; continue; }
     const category = categorize(r.description, rules, profile);
     added.push({ id: r.id, date: r.date, description: r.description, amount: r.amount, source: r.source,
       ...(account ? { account } : {}), category, ...(category === "Other" ? { needsReview: true } : {}) });
   }
   return { transactions: [...existing, ...added], added, skippedTransfers, duplicates };
+}
+
+// ─── Automatic sync (Plaid) ───────────────────────────────────────────────────
+// Plaid's hints kept on a synced transaction: category + confidence, merchant name, logo
+const plaidFields = (r) => Object.fromEntries(["pfc", "pfcConf", "merchantName", "logo"].filter((k) => r[k]).map((k) => [k, r[k]]));
+const isSynced = (t) => t.id.startsWith("plaid|");
+// Earliest synced date per source ("checking", "credit", …)
+export function syncStart(existing) {
+  const out = {};
+  for (const t of existing) if (isSynced(t) && (!out[t.source] || t.date < out[t.source])) out[t.source] = t.date;
+  return out;
+}
+
+// Merge one sync batch: { added, modified, removed } with rows shaped like
+// { id: "plaid|…", date, description, amount, source, account }. Rows on or before the
+// last CSV-imported day for that source are skipped, so history you imported by hand
+// isn't counted twice; after that, the synced account takes over.
+export function mergeSynced(existing, batch, { rules, profile }) {
+  const csvEnd = {};
+  for (const t of existing) if (!isSynced(t) && (!csvEnd[t.source] || t.date > csvEnd[t.source])) csvEnd[t.source] = t.date;
+  const removed = new Set(batch.removed || []);
+  const modified = new Map((batch.modified || []).map((r) => [r.id, r]));
+  let changed = 0;
+  let next = existing.filter((t) => { if (removed.has(t.id)) { changed++; return false; } return true; }).map((t) => {
+    const m = modified.get(t.id);
+    if (!m) return t;
+    changed++;
+    const u = { ...t, date: m.date, description: m.description, amount: m.amount, ...plaidFields(m) };
+    if (!t.locked) {
+      u.category = categorize(m.description, rules, profile, m);
+      if (u.category === "TRANSFER") return null; // now known to be a card payment or transfer
+      if (u.category === "Other") u.needsReview = true; else delete u.needsReview;
+    }
+    return u;
+  }).filter(Boolean);
+  const have = new Set(next.map((t) => t.id));
+  const index = new Map(next.map((t, i) => [t.id, i]));
+  const added = [];
+  let skippedTransfers = 0, duplicates = 0;
+  for (const r of batch.added || []) {
+    if (have.has(r.id)) {
+      // Already here (a re-sync): fill in Plaid's hints it was saved without
+      const i = index.get(r.id), t = next[i], hints = plaidFields(r);
+      if (i !== undefined && Object.keys(hints).some((k) => t[k] !== hints[k])) {
+        const u = { ...t, ...hints };
+        if (!t.locked && t.category === "Other") {
+          const c = categorize(u.description, rules, profile, u);
+          if (c !== "TRANSFER" && c !== "Other") { u.category = c; delete u.needsReview; }
+        }
+        next[i] = u; changed++;
+      }
+      duplicates++; continue;
+    }
+    if (csvEnd[r.source] && r.date <= csvEnd[r.source]) { duplicates++; continue; }
+    if (isTransfer(r.description, r.amount, r.source, rules, profile, r)) { skippedTransfers++; continue; }
+    const category = categorize(r.description, rules, profile, r);
+    added.push({ id: r.id, date: r.date, description: r.description, amount: r.amount, source: r.source,
+      ...(r.account ? { account: r.account } : {}), ...plaidFields(r), category, ...(category === "Other" ? { needsReview: true } : {}) });
+    have.add(r.id);
+  }
+  next = [...next, ...added];
+  return { transactions: next, added, changed, skippedTransfers, duplicates };
 }

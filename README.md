@@ -44,6 +44,23 @@ Each charge is categorized by your own rules first, then built-in patterns. Anyt
 
 `node scripts/import-money-quest.mjs path/to/money-quest-backup.json` brings over your transactions, corrections, rules, merchant names, accounts and net worth history.
 
+## Optional: automatic bank and brokerage sync (Plaid)
+
+Ledger can pull your card and checking transactions, and your brokerage holdings, through [Plaid](https://plaid.com) (the free Trial plan covers up to 10 connections). Add your keys from the Plaid dashboard (Developers → Keys) to `.env`:
+
+```
+PLAID_CLIENT_ID=your-client-id
+PLAID_SECRET=your-production-secret
+```
+
+Restart the app, then open **Connected accounts** (⋯ menu, ⌘K, or **Bank sync** on the Expenses tab):
+
+- **Connect bank or card:** one Bank of America sign-in brings in your checking and credit cards. New transactions go through the same categorizing, transfer and card-payment rules as a CSV import. Days you already imported from a CSV aren't imported again. From then on, the synced account takes over and CSV rows from those days are skipped. Pending charges appear once they post. Balances show up in Net worth (cards count as debt).
+- **Tagging help from Plaid:** synced charges carry Plaid's category, merchant name and logo. Plaid's category is used only when nothing else matches: your rules come first, then the built-in patterns, then your profile keywords. Even then, Plaid's category applies automatically only when Plaid rates its confidence high. Less confident guesses show up as suggestions in **Needs a category**, and the AI's category suggestions get them as hints. Plaid's credit card payment and savings transfer flags keep those out. Plaid's merchant name and logo also show on older imported charges from the same merchant, unless you've named it yourself.
+- **Connect brokerage:** pick Merrill. Holdings update shares and cost in the matching account (matched by its last 4 digits, so `Merrill CMA-Edge …1234` keeps its name), like a positions import. Positions you've sold are kept until you remove them.
+
+The server syncs every 6 hours while it's running, and the app applies what's new each time you open it (or click **Sync now**). If Bank of America asks you to sign in again, the dialog shows **Sign in again**. Your bank password goes only to Plaid. The access tokens Plaid gives Ledger are kept in `data/plaid.json`, which only your user can read and which is never committed. **Disconnect** revokes a connection.
+
 ## Optional: AI
 
 To ask questions about your spending and get category suggestions, create a file named `.env` in the project folder with:

@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
+import { registerPlaid } from "./plaid.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DATA_DIR = path.join(ROOT, "data");
@@ -819,6 +820,8 @@ app.post("/api/ai", express.json({ limit: "5mb" }), async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
+
+registerPlaid(app, DATA_DIR);
 
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
 

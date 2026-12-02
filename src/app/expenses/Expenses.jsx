@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Upload } from "lucide-react";
+import { Landmark, Upload } from "lucide-react";
 import { makePeriod } from "../../lib/expenses/stats.js";
 import { Seg } from "../ui.jsx";
 import { Spending } from "./Spending.jsx";
@@ -15,7 +15,7 @@ export const EXPENSE_TABS = [
 
 const fmtDate = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
-export function Expenses({ x, sub, setSub, onImport, onToast }) {
+export function Expenses({ x, sub, setSub, onImport, onConnect, onToast }) {
   const review = x.transactions.filter((t) => t.needsReview).length;
   const tabs = EXPENSE_TABS.map((t) => (t.id === "transactions" && review ? { ...t, label: `Transactions (${review})` } : t));
 
@@ -43,7 +43,10 @@ export function Expenses({ x, sub, setSub, onImport, onToast }) {
         <p style={{ color: "var(--text-3)", margin: "0 0 20px" }}>
           Import a CSV export from your bank or credit card. Ledger categorizes each charge and learns from your corrections.
         </p>
-        <button className="btn btn-primary" onClick={onImport}><Upload size={14} /> Import statement</button>
+        <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+          <button className="btn btn-primary" onClick={onConnect}><Landmark size={14} /> Connect your bank</button>
+          <button className="btn" onClick={onImport}><Upload size={14} /> Import statement</button>
+        </div>
       </div>
     );
   }
@@ -56,11 +59,12 @@ export function Expenses({ x, sub, setSub, onImport, onToast }) {
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 400 }}>Expenses</h1>
           <div style={{ color: behind ? "var(--text-2)" : "var(--text-3)", fontSize: 13.5, marginTop: 4 }}>
             {x.transactions.length.toLocaleString()} transactions through {fmtDate(x.lastDate)}.
-            {behind && " Import your latest statements to catch up."}
+            {behind && " Connect your bank or import your latest statements to catch up."}
           </div>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <Seg label="Expenses section" options={tabs} value={sub} onChange={setSub} />
+          <button className="btn" onClick={onConnect} title="Connected accounts"><Landmark size={14} /> Bank sync</button>
           <button className="btn" onClick={onImport}><Upload size={14} /> Import statement</button>
         </div>
       </div>

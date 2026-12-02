@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { analyze, normalizeMerchant, recategorize, setCategoryRanking } from "../../lib/expenses/engine.js";
 import { lastDataDate, monthsWithData, spendByCategory } from "../../lib/expenses/stats.js";
-import { mergeStatement, parseStatement } from "../../lib/expenses/statements.js";
+import { mergeStatement, mergeSynced, parseStatement } from "../../lib/expenses/statements.js";
 
 const DEFAULTS = {
   transactions: [], rules: [], merchants: {},
@@ -52,7 +52,9 @@ export function useExpenses() {
       mtimes.current[name] = b.mtime;
       saved.current.add(name);
     };
-    queues.current[name] = (queues.current[name] || Promise.resolve()).then(run).catch((e) => setError(`Couldn't save ${name}: ${e.message}`));
+    // Resolves to true once saved, false if the save failed
+    queues.current[name] = (queues.current[name] || Promise.resolve()).then(run)
+      .then(() => true, (e) => { setError(`Couldn't save ${name}: ${e.message}`); return false; });
     return queues.current[name];
   }, []);
 
@@ -120,7 +122,9 @@ export function useExpenses() {
     const result = mergeStatement(s.transactions, parsed, { rules: s.rules, profile: s.profile, account });
     if (result.added.length) save("transactions", result.transactions.sort((a, b) => a.date.localeCompare(b.date)));
     // A checking export's running balance keeps your cash balance current
-    if (parsed.endBalance && parsed.source === "checking") {
+    // (unless checking syncs automatically, which keeps it more current)
+    const syncedCash = (s.accounts.accounts || []).some((a) => a.fromSync && a.type === "checking");
+    if (parsed.endBalance && parsed.source === "checking" && !syncedCash) {
       const acc = s.accounts.accounts || [];
       const cash = acc.find((a) => a.type === "checking") || { id: "checking", label: "Checking", type: "checking" };
       if (!cash.updated || parsed.endBalance.date >= cash.updated) {
@@ -148,8 +152,84 @@ export function useExpenses() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded]);
 
+  // Automatic sync (Plaid): the server queues new transactions, balances and
+  // holdings; apply them, then tell the server they're saved so it clears them.
+  // Holdings are handed to the app (they belong to the portfolio, not expenses).
+  const [syncResult, setSyncResult] = useState(null);
+  const [holdingsSync, setHoldingsSync] = useState([]);
+  const pullSync = useCallback(async () => {
+    const { entries = [] } = await fetch("/api/plaid/queue").then((r) => r.json());
+    const s = stateRef.current;
+    let txns = s.transactions, accts = s.accounts.accounts || [];
+    let added = 0, review = 0, changed = 0, balances = 0;
+    const done = [];
+    for (const e of entries) {
+      if (e.type === "transactions") {
+        const r = mergeSynced(txns, e, { rules: s.rules, profile: s.profile });
+        txns = r.transactions; added += r.added.length; changed += r.changed;
+        review += r.added.filter((t) => t.needsReview).length;
+        done.push(e.seq);
+      } else if (e.type === "balances") {
+        // Accounts the server says not to count (a brokerage account seen through the bank login)
+        if (e.drop?.length) accts = accts.filter((a) => !e.drop.includes(a.id));
+        for (const b of e.balances) {
+          const prev = accts.find((a) => a.id === b.id);
+          // Keep a name or type you changed by hand
+          accts = [...accts.filter((a) => a.id !== b.id), { ...b, ...(prev ? { label: prev.label, type: prev.type } : {}), fromSync: true }];
+        }
+        balances += e.balances.length + (e.drop?.length || 0);
+        done.push(e.seq);
+      }
+    }
+    const holdings = entries.filter((e) => e.type === "holdings");
+    if (!done.length) { if (holdings.length) setHoldingsSync(holdings); return { added: 0, review: 0, changed: 0, holdings: holdings.length }; }
+    const saves = [];
+    if (txns !== s.transactions) saves.push(save("transactions", [...txns].sort((a, b) => a.date.localeCompare(b.date))));
+    if (balances) {
+      // Drop the statement-based cash balance once checking syncs, so cash isn't counted twice
+      const syncedCash = accts.some((a) => a.fromSync && a.type === "checking");
+      if (syncedCash) accts = accts.filter((a) => !(a.fromStatement && a.type === "checking"));
+      saves.push(save("accounts", { ...s.accounts, accounts: accts }));
+    }
+    // Only clear the server's queue once everything is saved, so nothing is lost
+    if ((await Promise.all(saves)).includes(false)) throw new Error("Couldn't save synced data");
+    await fetch("/api/plaid/queue/done", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seqs: done }) });
+    if (holdings.length) setHoldingsSync(holdings);
+    return { added, review, changed, holdings: holdings.length };
+  }, [save]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    pullSync().then((r) => { if (r.added || r.changed) setSyncResult(r); }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+
+  // While the app is open, pick up what the server has synced since (balances refresh hourly)
+  useEffect(() => {
+    if (!loaded) return;
+    const id = setInterval(() => { pullSync().catch(() => {}); }, 10 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [loaded, pullSync]);
+
+  // Refresh just the balances (Plaid's latest copy, which can lag the bank a little)
+  const refreshBalances = useCallback(async () => {
+    const r = await fetch("/api/plaid/balances", { method: "POST" });
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
+    return pullSync();
+  }, [pullSync]);
+
+  // "Sync now": ask the server to fetch from Plaid, then apply what came back
+  const syncNow = useCallback(async () => {
+    const r = await fetch("/api/plaid/sync", { method: "POST" });
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
+    const applied = await pullSync();
+    return { ...applied, errors: (b.results || []).filter((x) => x.error) };
+  }, [pullSync]);
+
   return {
-    loaded, error, setError, inboxResult, setInboxResult,
+    loaded, error, setError, inboxResult, setInboxResult, syncResult, setSyncResult, holdingsSync, setHoldingsSync, pullSync, syncNow, refreshBalances,
     transactions, rules, merchants, profile, accounts, rows, months, lastDate,
     updateTxn, setCategory, makeRule, saveRules, setMerchantName, updateProfile, updateAccounts, importStatement,
   };

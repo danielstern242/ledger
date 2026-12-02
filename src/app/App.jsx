@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertCircle, BarChart3, Check, Download, Eye, EyeOff, Globe, LayoutDashboard, List, Loader2, Moon,
+  AlertCircle, BarChart3, Landmark, Check, Download, Eye, EyeOff, Globe, LayoutDashboard, List, Loader2, Moon,
   MoreHorizontal, Plus, Receipt, RefreshCw, Search, Settings, Sun, Upload, Wallet,
 } from "lucide-react";
 import { AnalyticsView } from "../components/AnalyticsView.jsx";
@@ -10,6 +10,7 @@ import { MarketView } from "../components/market/MarketView.jsx";
 import { CommandPalette } from "./CommandPalette.jsx";
 import { HoldingPanel } from "./HoldingPanel.jsx";
 import { SettingsModal } from "./SettingsModal.jsx";
+import { ConnectionsModal } from "./ConnectionsModal.jsx";
 import { Holdings } from "./Holdings.jsx";
 import { Overview } from "./Overview.jsx";
 import { EXPENSE_TABS, Expenses } from "./expenses/Expenses.jsx";
@@ -52,6 +53,7 @@ export default function App() {
   const [privacy, setPrivacy] = useState(() => localStorage.getItem("ledger-privacy") === "1");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [connOpen, setConnOpen] = useState(false);
   const [settingsVersion, setSettingsVersion] = useState(0); // remounts charts after a settings change
   const { loaded, holdings, handleRefresh, marketOpen, lastRefreshedAt, refreshing, theme, setTheme } = p;
 
@@ -117,6 +119,30 @@ export default function App() {
     ex.setInboxResult(null);
   }, [ex, toast]);
 
+  // Automatic sync (Plaid): new transactions found when the app opens
+  const txnMsg = (r) => `${r.added} new transaction${r.added === 1 ? "" : "s"} from your bank${r.review ? `, ${r.review} need a category` : ""}`;
+  useEffect(() => {
+    if (!ex.syncResult) return;
+    if (ex.syncResult.added) toast(`Synced ${txnMsg(ex.syncResult)}`);
+    ex.setSyncResult(null);
+  }, [ex, toast]);
+  // Brokerage holdings from the sync, applied once the portfolio has loaded
+  useEffect(() => {
+    if (!p.loaded || !ex.holdingsSync.length) return;
+    const entries = ex.holdingsSync;
+    ex.setHoldingsSync([]);
+    p.applyBrokerSync(entries).then((r) => {
+      fetch("/api/plaid/queue/done", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seqs: entries.map((e) => e.seq) }) });
+      if (r.added) toast(`Synced holdings: ${r.added} new position${r.added === 1 ? "" : "s"}`);
+    });
+  }, [p, ex, toast]);
+  // From the Connected accounts dialog: after connecting (apply what's queued) or Sync now
+  const onSync = useCallback(async (manual) => {
+    const r = manual ? await ex.syncNow() : await ex.pullSync();
+    if (r.errors?.length) throw new Error(r.errors.map((e) => `${e.institution}: ${e.error.message}`).join("; "));
+    if (manual || r.added) toast(r.added ? `Synced ${txnMsg(r)}` : "Up to date: no new transactions");
+  }, [ex, toast]);
+
   const actions = useMemo(() => [
     { label: "Add holding", icon: Plus, run: () => p.setModal("add"), onClick: () => p.setModal("add") },
     { label: "Import positions", icon: Upload, run: () => p.setModal("import"), onClick: () => p.setModal("import"), keywords: "upload broker merrill" },
@@ -125,6 +151,7 @@ export default function App() {
     { label: "Refresh prices now", icon: RefreshCw, run: () => handleRefresh(), onClick: () => handleRefresh(), keywords: "update quotes" },
     { label: isDark ? "Switch to light mode" : "Switch to dark mode", icon: isDark ? Sun : Moon, run: () => setTheme(isDark ? "light" : "dark"), onClick: () => setTheme(isDark ? "light" : "dark"), keywords: "theme" },
     { label: privacy ? "Show amounts" : "Hide amounts", icon: privacy ? Eye : EyeOff, run: () => setPrivacy((x) => !x), onClick: () => setPrivacy((x) => !x), keywords: "privacy" },
+    { label: "Connected accounts", icon: Landmark, run: () => setConnOpen(true), onClick: () => setConnOpen(true), keywords: "plaid bank sync connect bank of america merrill automatic" },
     { label: "Settings", icon: Settings, run: () => setSettingsOpen(true), onClick: () => setSettingsOpen(true), keywords: "earliest purchase date preferences" },
   ], [p, handleRefresh, isDark, privacy, setTheme]);
 
@@ -187,7 +214,7 @@ export default function App() {
                 trigger={({ toggle, open }) => (
                   <button className="btn btn-ghost icon-btn" onClick={toggle} aria-expanded={open} aria-label="More actions"><MoreHorizontal size={16} /></button>
                 )}
-                items={[actions[0], actions[1], actions[3], "-", actions[2], "-", actions[4], actions[5], actions[7]]}
+                items={[actions[0], actions[1], actions[3], actions[7], "-", actions[2], "-", actions[4], actions[5], actions[8]]}
               />
             </div>
           </div>
@@ -197,7 +224,7 @@ export default function App() {
           {view === "overview" && <Overview p={p} ex={ex} holdingsValue={holdingsValue} onOpenHolding={openHolding} onGoHoldings={() => setView("holdings")}
             onGoExpenses={() => go("expenses", "spending")} onImport={() => p.setModal("import")} />}
           {view === "holdings" && <Holdings p={p} onOpenHolding={openHolding} onAdd={() => p.setModal("add")} />}
-          {view === "expenses" && <Expenses x={ex} sub={expSub} setSub={setExpSub} onImport={() => setStmtOpen(true)} onToast={toast} />}
+          {view === "expenses" && <Expenses x={ex} sub={expSub} setSub={setExpSub} onImport={() => setStmtOpen(true)} onConnect={() => setConnOpen(true)} onToast={toast} />}
           {view === "analysis" && (
             <div style={{ display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)" }}>
               <div>
@@ -236,6 +263,8 @@ export default function App() {
 
         {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)}
           onSaved={() => { setSettingsOpen(false); setSettingsVersion((v) => v + 1); p.setToastExiting(false); p.setToast({ type: "ok", msg: "Settings saved" }); }} />}
+
+        {connOpen && <ConnectionsModal onClose={() => setConnOpen(false)} onSync={onSync} />}
 
         {stmtOpen && <ImportStatementModal x={ex} onClose={() => setStmtOpen(false)}
           onDone={(added, review) => { setStmtOpen(false); toast(`Imported ${added} transaction${added === 1 ? "" : "s"}${review ? `, ${review} need a category` : ""}`); go("expenses", review ? "transactions" : "spending"); }} />}

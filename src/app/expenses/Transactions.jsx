@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Check, ListFilter, MessageSquare, Search, Sparkles, Split } from "lucide-react";
-import { CATEGORIES, categoryColor } from "../../lib/expenses/engine.js";
+import { CATEGORIES, categoryColor, plaidCategory } from "../../lib/expenses/engine.js";
 import { monthLabel } from "../../lib/expenses/stats.js";
 import { Drawer, Money, Seg, SectionHead, money, usePrivacy } from "../ui.jsx";
 import { TxnPanel } from "./TxnPanel.jsx";
@@ -14,6 +14,16 @@ const KINDS = [
 const kindOf = (type) => (type === "expense" || type === "refund" ? "spending" : type === "income" ? "income" : type === "investment" ? "investment" : "in");
 const fmtDay = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
 const PAGE = 150;
+
+// Merchant logo from Plaid (synced charges and others from the same merchant); hidden if it fails to load
+export function MerchantLogo({ src, size = 18 }) {
+  const [broken, setBroken] = useState(false);
+  if (!src || broken) return null;
+  return <img src={src} alt="" width={size} height={size} loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)}
+    style={{ borderRadius: 4, flex: "none", objectFit: "contain", background: "#fff" }} />;
+}
+// Plaid's category as a suggestion, when it maps to one of yours
+const plaidSuggestion = (t) => { const c = plaidCategory(t.pfc); return c && CATEGORIES.includes(c) && c !== "Other" ? c : null; };
 
 export function Transactions({ x, month, onToast }) {
   const hidden = usePrivacy();
@@ -104,6 +114,7 @@ export function Transactions({ x, month, onToast }) {
                   </td>
                   <td style={{ textAlign: "left", whiteSpace: "normal" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <MerchantLogo src={r.logo} />
                       {r.name}
                       {r.t.notes && <MessageSquare size={12} style={{ color: "var(--text-4)" }} aria-label="Has a note" />}
                       {r.t.splits?.length > 0 && <Split size={12} style={{ color: "var(--text-4)" }} aria-label="Split" />}
@@ -169,13 +180,20 @@ export function CategorySelect({ value, onChange, ...rest }) {
 function ReviewQueue({ x, review, onChange, onToast }) {
   const ai = useAIStatus();
   const [busy, setBusy] = useState(false);
-  const [suggest, setSuggest] = useState({}); // id → category
+  const [aiSuggest, setSuggest] = useState({}); // id → category
+  // Plaid's less-confident guesses start as suggestions; AI suggestions replace them
+  const suggest = useMemo(() => {
+    const out = {};
+    for (const r of review) { const c = plaidSuggestion(r.t); if (c) out[r.t.id] = c; }
+    return { ...out, ...aiSuggest };
+  }, [review, aiSuggest]);
   const runAI = async () => {
     setBusy(true);
     try {
-      const items = review.slice(0, 60).map((r) => ({ id: r.t.id, merchant: r.name, description: r.t.description, amount: r.t.amount }));
+      const items = review.slice(0, 60).map((r) => ({ id: r.t.id, merchant: r.name, description: r.t.description, amount: r.t.amount,
+        ...(r.t.merchantName ? { bankMerchant: r.t.merchantName } : {}), ...(r.t.pfc ? { bankCategory: r.t.pfc } : {}) }));
       const text = await askAI({
-        system: `You categorize personal bank and card transactions. Categories: ${CATEGORIES.join(", ")}. Reply with only a JSON object mapping each id to one category. Use Other only when nothing fits.`,
+        system: `You categorize personal bank and card transactions. Categories: ${CATEGORIES.join(", ")}. Some items include bankMerchant and bankCategory: the merchant and category the bank's data provider guessed. Use them as hints, not answers. Reply with only a JSON object mapping each id to one category. Use Other only when nothing fits.`,
         messages: [{ role: "user", content: JSON.stringify(items) }], maxTokens: 3000,
       });
       const json = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
@@ -198,7 +216,7 @@ function ReviewQueue({ x, review, onChange, onToast }) {
         {review.slice(0, 50).map((r) => (
           <div key={r.t.id} style={{ display: "grid", gridTemplateColumns: "70px minmax(0,1fr) 90px auto auto", gap: 12, alignItems: "center", padding: "6px 4px", borderTop: "1px solid var(--rule)" }}>
             <span style={{ color: "var(--text-3)", fontSize: 12.5 }}>{fmtDay(r.t.date)}</span>
-            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name} <span style={{ color: "var(--text-4)", fontSize: 12 }}>{r.t.description}</span></span>
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: 6 }}><MerchantLogo src={r.logo} />{r.name} <span style={{ color: "var(--text-4)", fontSize: 12 }}>{r.t.description}</span></span>
             <span style={{ textAlign: "right" }}><Money value={Math.abs(r.t.amount)} /></span>
             <CategorySelect value={suggest[r.t.id] || r.t.category} onChange={(c) => onChange(r.t.id, c)} />
             <button className="btn btn-ghost" onClick={() => x.updateTxn(r.t.id, { needsReview: undefined })}>Skip</button>

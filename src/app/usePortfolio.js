@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { fetchProfiles, fetchQuotes } from "../lib/api.js";
 import { isMarketOpen } from "../lib/format.js";
+import { applyImport } from "../lib/importCsv.js";
 import { durableHoldings, fetchHoldingsFile, loadState, saveHoldingsFile, saveState } from "../lib/storage.js";
 
 export function usePortfolio() {
@@ -262,7 +263,31 @@ export function usePortfolio() {
     }
   };
 
+  // Holdings synced from a brokerage (Plaid). Same rules as a CSV import: positions
+  // are added or updated, never removed. A synced account is matched to an existing
+  // one by its last 4 digits, so "Merrill CMA-Edge …1234" keeps its name.
+  const applyBrokerSync = async (entries) => {
+    let next = holdings, added = [], updated = 0;
+    const names = [...new Set(holdings.map((h) => h.account).filter(Boolean))];
+    for (const e of entries) for (const a of e.accounts) {
+      const account = (a.mask && names.find((n) => n.endsWith(`…${a.mask}`))) || a.account;
+      const r = applyImport(next, a.positions, account);
+      next = r.holdings; added.push(...r.changes.added); updated += r.changes.updated.length;
+    }
+    setHoldings(next);
+    added = [...new Set(added)];
+    if (added.length) {
+      try {
+        const q = await fetchQuotes(added); const stamp = new Date().toISOString().slice(0, 10);
+        setHoldings((p) => p.map((h) => q[h.ticker] && added.includes(h.ticker) ? { ...h, price: q[h.ticker].price ?? h.price,
+          dayChangePct: q[h.ticker].dayChangePct ?? null, name: q[h.ticker].name || h.name, lastUpdated: stamp } : h));
+      } catch (e) { console.warn(e); }
+      fillProfiles(added);
+    }
+    return { added: added.length, updated };
+  };
+
   return {
-    accountFilter, accounts, activeEnriched, currentAccount, enriched, excludedIds, fileMtime, fileSync, fillProfiles, filter, filtered, gainLossData, handleDelete, handleExport, handleImport, handleRefresh, handleSave, handleToggleExclude, handleUpdatePurchaseDates, holdings, lastRefreshedAt, loaded, marketOpen, modal, refreshing, scoped, sectorData, selected, setAccountFilter, setExcludedIds, setFileSync, setFilter, setHoldings, setLastRefreshedAt, setLoaded, setModal, setRefreshing, setSelected, setSortDir, setSortKey, setTheme, setTick, setToast, setToastExiting, setView, sortDir, sortKey, syncedKey, theme, tick, toast, toastExiting, toggleSort, totals, view,
+    applyBrokerSync, accountFilter, accounts, activeEnriched, currentAccount, enriched, excludedIds, fileMtime, fileSync, fillProfiles, filter, filtered, gainLossData, handleDelete, handleExport, handleImport, handleRefresh, handleSave, handleToggleExclude, handleUpdatePurchaseDates, holdings, lastRefreshedAt, loaded, marketOpen, modal, refreshing, scoped, sectorData, selected, setAccountFilter, setExcludedIds, setFileSync, setFilter, setHoldings, setLastRefreshedAt, setLoaded, setModal, setRefreshing, setSelected, setSortDir, setSortKey, setTheme, setTick, setToast, setToastExiting, setView, sortDir, sortKey, syncedKey, theme, tick, toast, toastExiting, toggleSort, totals, view,
   };
 }

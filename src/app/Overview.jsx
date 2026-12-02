@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { Upload, ChevronRight } from "lucide-react";
 import { HeroChart } from "./HeroChart.jsx";
-import { CashFlow, NetWorth } from "./NetWorth.jsx";
+import { NetWorth } from "./NetWorth.jsx";
+import { CashFlow } from "./CashFlow.jsx";
 import { Money, Pct, Seg, SectionHead, money, pct, usePrivacy } from "./ui.jsx";
 
 // Dollar change today for one holding. Value already includes today's move, so
