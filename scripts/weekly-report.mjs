@@ -52,7 +52,6 @@ function spending() {
   const txns = read("expenses/transactions.json", []);
   const profile = read("expenses/profile.json", {});
   const names = read("expenses/merchants.json", {});
-  const budgets = read("expenses/budgets.json", {});
   const rows = analyze(txns, profile, names);
   const lastData = rows.reduce((m, r) => (r.t.date > m ? r.t.date : m), "");
 
@@ -79,32 +78,34 @@ function spending() {
   const recurringThisWeek = charges(week.rows).filter((r) => recurringNames.has(r.merchant));
   const sum = (rs, type) => rs.filter((r) => r.type === type).reduce((s, r) => s + r.amount, 0);
 
-  // Month to date (the month of END), compared with budget and the typical month
+  // Month to date (the month of END), compared with past months (no budgets)
   const month = END.slice(0, 7), dayOfMonth = +END.slice(8, 10);
   const daysIn = new Date(+month.slice(0, 4), +month.slice(5, 7), 0).getDate();
   const mRows = rows.filter((r) => r.month === month && r.t.date <= END);
   const mBy = spendByCategory(mRows), mTotal = Object.values(mBy).reduce((a, b) => a + b, 0);
   const typ = typical(rows, month, 3);
-  // Typical spend by this day of the month: average of prior months' cumulative spend to the same day
-  const typToDate = typ ? typ.months.reduce((s, m) => s + Object.values(spendByCategory(rows.filter((r) => r.month === m && +r.t.date.slice(8, 10) <= dayOfMonth))).reduce((a, b) => a + b, 0), 0) / typ.months.length : null;
-  const budgetTotal = Object.values(budgets).reduce((a, b) => a + (+b || 0), 0);
-  const monthCats = [...new Set([...Object.keys(mBy), ...Object.keys(budgets)])]
-    .map((c) => ({ c, spent: mBy[c] || 0, budget: +budgets[c] || 0, typical: typ?.byCategory[c] || 0 }))
-    .filter((x) => x.spent > 0.5 || x.budget > 0)
-    .sort((a, b) => b.spent - a.spent);
-  // Last 6 full months for the month trend
+  const toDay = (m) => spendByCategory(rows.filter((r) => r.month === m && +r.t.date.slice(8, 10) <= dayOfMonth));
+  // Typical spend by this day of the month: average of the prior 3 months' spend to the same day
+  const typToDate = typ ? typ.months.reduce((s, m) => s + Object.values(toDay(m)).reduce((a, b) => a + b, 0), 0) / typ.months.length : null;
+  const shift = (m, n) => { const d = parseDay(m + "-15"); d.setMonth(d.getMonth() + n); return isoDate(d).slice(0, 7); };
+  const lastMonth = shift(month, -1);
+  const lmFull = spendByCategory(rows.filter((r) => r.month === lastMonth)), lmToDay = toDay(lastMonth);
+  // Last 7 months (this one so far), overall and by category
   const months = [];
   for (let i = 6; i >= 0; i--) {
-    const d = parseDay(month + "-15"); d.setMonth(d.getMonth() - i);
-    const m = isoDate(d).slice(0, 7);
+    const m = shift(month, -i);
     const by = spendByCategory(rows.filter((r) => r.month === m && (m !== month || r.t.date <= END)));
-    months.push({ m, total: Object.values(by).reduce((a, b) => a + b, 0), partial: m === month });
+    months.push({ m, by, total: Object.values(by).reduce((a, b) => a + b, 0), partial: m === month });
   }
+  const monthCats = [...new Set([...Object.keys(mBy), ...Object.keys(lmFull), ...Object.keys(typ?.byCategory || {})])]
+    .map((c) => ({ c, now: mBy[c] || 0, lastToDay: lmToDay[c] || 0, lastFull: lmFull[c] || 0, avg3: typ?.byCategory[c] || 0 }))
+    .filter((x) => x.now > 0.5 || x.lastFull > 0.5 || x.avg3 > 0.5)
+    .sort((a, b) => b.now - a.now || b.avg3 - a.avg3);
 
   return {
     lastData, stale: lastData < END, weeks, week, prev, avg8, cats, charges, newMerchants, recurring, recurringThisWeek,
     income: sum(week.rows, "income"), invested: sum(week.rows, "investment"),
-    month: { key: month, dayOfMonth, daysIn, total: mTotal, budgetTotal, typToDate, typical: typ?.spend ?? null, cats: monthCats, rows: mRows, months },
+    month: { key: month, lastMonth, dayOfMonth, daysIn, total: mTotal, typToDate, lastToDay: Object.values(lmToDay).reduce((a, b) => a + b, 0), cats: monthCats, rows: mRows, months },
   };
 }
 
@@ -145,16 +146,13 @@ async function holdings() {
   const days = (series.SPY || []).map((x) => x.d).filter((d) => d >= weekEnds[0] && d <= END);
   const daily = days.map((d) => ({ d, value: rows.reduce((s, r) => s + (closeOn(r.ticker, d) ?? r.price) * r.shares, 0), spy: closeOn("SPY", d) }));
 
-  const group = (key) => Object.values(rows.reduce((g, r) => {
-    const k = r[key] || "Unlabeled"; g[k] ||= { k, value: 0, change: 0, n: 0 };
-    g[k].value += r.value; g[k].change += r.change; g[k].n++; return g;
-  }, {})).map((g) => ({ ...g, weight: total ? (g.value / total) * 100 : 0, ret: g.value - g.change ? (g.change / (g.value - g.change)) * 100 : 0 }))
-    .sort((a, b) => b.value - a.value);
-
   const priced = rows.filter((r) => r.priced);
   const byRet = [...priced].sort((a, b) => b.ret - a.ret);
-  const movers = [...new Set([...byRet.slice(0, 3), ...byRet.slice(-3).reverse(), ...[...priced].sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, 2)])];
-  await Promise.all(movers.map(async (m) => {
+  const up = byRet.slice(0, 3), down = byRet.slice(-3).reverse();
+  const top10 = [...rows].filter((r) => !r.cash).sort((a, b) => b.value - a.value).slice(0, 10);
+  // Headlines for the top 10 and the biggest movers
+  const withNews = [...new Set([...top10, ...up, ...down])];
+  await Promise.all(withNews.map(async (m) => {
     try {
       const r = await yf.search(m.ticker, { newsCount: 8, quotesCount: 0 });
       const from = parseDay(addDays(start, -1)).getTime(), to = parseDay(addDays(END, 1)).getTime();
@@ -164,9 +162,41 @@ async function holdings() {
     } catch { m.news = []; }
   }));
 
+  // Market summary for the week
+  const MARKETS = [["^GSPC", "S&P 500"], ["^IXIC", "Nasdaq"], ["BTC-USD", "Bitcoin"], ["CL=F", "Oil (WTI)"], ["^TNX", "10-year Treasury yield"]];
+  const market = await Promise.all(MARKETS.map(async ([sym, name]) => {
+    try {
+      const r = await yf.chart(sym, { period1: parseDay(addDays(END, -14)), period2: parseDay(addDays(END, 1)), interval: "1d" });
+      const q = (r.quotes || []).filter((x) => x.close != null).map((x) => ({ d: isoDate(new Date(x.date)), c: x.close }));
+      const at = (d) => { let v = null; for (const x of q) { if (x.d <= d) v = x.c; else break; } return v; };
+      const now = at(END), then = at(start);
+      return { sym, name, now, change: now != null && then != null ? (sym === "^TNX" ? (now - then) * 100 : (now / then - 1) * 100) : null, bps: sym === "^TNX" };
+    } catch { return { sym, name, now: null, change: null }; }
+  }));
+
+  // Buys and sells: compare share counts with the last weekly snapshot
+  const histDir = path.join(DATA, "reports", "history");
+  fs.mkdirSync(histDir, { recursive: true });
+  const prevFile = fs.readdirSync(histDir).filter((f) => /^holdings-\d{4}-\d{2}-\d{2}\.json$/.test(f) && f.slice(9, 19) < END).sort().at(-1);
+  const key = (h) => `${h.ticker}|${h.account || ""}`;
+  let trades = null, since = null;
+  if (prevFile) {
+    since = prevFile.slice(9, 19);
+    const before = new Map(JSON.parse(fs.readFileSync(path.join(histDir, prevFile), "utf8")).map((h) => [key(h), h]));
+    const after = new Map(list.map((h) => [key(h), h]));
+    trades = [];
+    for (const k of new Set([...before.keys(), ...after.keys()])) {
+      const b = before.get(k)?.shares || 0, a = after.get(k)?.shares || 0, h = after.get(k) || before.get(k);
+      if (Math.abs(a - b) < 1e-6 || isCash(h)) continue;
+      const price = rows.find((r) => key(r) === k)?.price ?? h.costBasis ?? 0;
+      trades.push({ ticker: h.ticker, name: h.name, account: h.account, from: b, to: a, delta: a - b, value: (a - b) * price, kind: b === 0 ? "New position" : a === 0 ? "Sold out" : a > b ? "Bought more" : "Sold some" });
+    }
+    trades.sort((x, y) => Math.abs(y.value) - Math.abs(x.value));
+  }
+  fs.writeFileSync(path.join(histDir, `holdings-${END}.json`), JSON.stringify(list.map(({ ticker, shares, account, name, costBasis }) => ({ ticker, shares, account, name, costBasis }))));
+
   return { rows: rows.sort((a, b) => b.value - a.value), total, change, ret: total - change ? (change / (total - change)) * 100 : 0,
-    spyRet: spy0 && spy1 ? (spy1 / spy0 - 1) * 100 : null, weekly, daily, byAccount: group("account"), bySector: group("sector"),
-    up: byRet.slice(0, 3), down: byRet.slice(-3).reverse(), movers, missing };
+    spyRet: spy0 && spy1 ? (spy1 / spy0 - 1) * 100 : null, weekly, daily, top10, up, down, movers: withNews, market, trades, since, missing };
 }
 
 // ─── Net worth ────────────────────────────────────────────────────────────────
@@ -174,17 +204,12 @@ function netWorth(invest) {
   const a = read("accounts.json", { accounts: [], snapshots: [] });
   const accts = (a.accounts || []).map((x) => ({ ...x, signed: x.type === "debt" ? -Math.abs(x.balance || 0) : (x.balance || 0) }));
   const total = invest + accts.reduce((s, x) => s + x.signed, 0);
-  return { accts, total, snapshots: a.snapshots || [] };
+  const snaps = (a.snapshots || []).filter((x) => x.month && x.netWorth != null).sort((x, y) => x.month.localeCompare(y.month)).slice(-12);
+  return { accts, total, snapshots: snaps };
 }
 
 // ─── Charts ───────────────────────────────────────────────────────────────────
 // Email: horizontal bars made of table cells (Gmail strips SVG and scripts).
-function emailBars(items, { fmt = usd } = {}) {
-  const m = Math.max(...items.map((x) => Math.abs(x.v)), 1);
-  return `<table class="bars">` + items.map((x) =>
-    `<tr${x.bold ? ' class="b"' : ""}><td class="l">${esc(x.label)}</td><td><div class="bar" style="width:${Math.max(1, Math.round((Math.abs(x.v) / m) * 100))}%;background:${x.color || C.bar2}"></div></td><td class="v">${fmt(x.v)}</td></tr>`).join("") + `</table>`;
-}
-
 // Report: inline SVG
 function svgLine(points, { w = 640, h = 200, series, fmtY = (v) => v.toFixed(0), labels }) {
   const all = points.flatMap((p) => series.map((s) => p[s.key])).filter((v) => v != null);
@@ -205,6 +230,27 @@ function svgBars(items, { w = 640, h = 180, fmtY = usd, avg }) {
   return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img">${grid}${bars}${avgLine}</svg>`;
 }
 
+// ─── Report style ─────────────────────────────────────────────────────────────
+const REPORT_CSS = `
+:root{--text:${C.text};--muted:${C.muted};--line:${C.line};--soft:${C.soft};--accent:${C.bar};--bg:#fbfaf7;--card:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:760px;margin:0 auto;padding:20px 16px 48px}
+.eyebrow{font-size:13px;color:var(--muted)}h1{font-size:28px;margin:2px 0 6px;letter-spacing:-.01em}h2{font-size:19px;margin:32px 0 10px}h3{font-size:14px;margin:16px 0 6px}
+.fresh{font-size:13px;color:var(--muted);margin:0 0 14px}.fresh.stale{background:#fbf3df;color:#6b4b06;padding:8px 12px;border-radius:8px}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0 12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}.tile .k{font-size:12px;color:var(--muted)}.tile .v{font-size:24px;font-weight:600;letter-spacing:-.01em;margin:2px 0}.tile .s{font-size:12px;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:8px 0}
+.hl{margin:0;padding-left:18px}.hl li{margin:4px 0}
+details{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:8px 0;overflow:hidden}details details{border-radius:10px;margin:6px 0}
+summary{cursor:pointer;padding:12px 16px;display:flex;justify-content:space-between;align-items:baseline;gap:12px;list-style:none}summary::-webkit-details-marker{display:none}
+summary .t::before{content:"\\25B8";display:inline-block;width:16px;color:var(--muted);transition:transform .15s}details[open]>summary .t::before{transform:rotate(90deg)}summary .s{text-align:right;font-size:13px;color:var(--muted)}
+.b{padding:0 16px 14px}.tbl{width:100%;border-collapse:collapse;font-size:13px}.tbl td{padding:6px;border-top:1px solid var(--line)}.tbl .h td{color:var(--muted);border-top:0;font-size:12px}.tbl .tot td{font-weight:600;border-top:2px solid var(--line)}
+.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.d{white-space:nowrap;color:var(--muted)}.m{color:var(--muted)}.small{font-size:12px;margin:6px 0 0}
+.scroll{overflow-x:auto}.news{margin:6px 0 0;padding-left:18px;font-size:13px}.news li{margin:4px 0}a{color:var(--accent);text-decoration:none}
+.pill{display:inline-block;font-size:11px;padding:1px 8px;border-radius:999px;background:var(--soft);color:var(--muted)}.pill.pos{background:#e3f1e8;color:${C.up}}.pill.neg{background:#f8e5e2;color:${C.down}}
+.leg span{display:inline-block;margin-right:14px;font-size:12px;color:var(--muted)}.leg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
+`;
+
 // ─── Build ────────────────────────────────────────────────────────────────────
 const syncStatus = process.argv.includes("--sync") ? await trySync() : null;
 const S = spending();
@@ -213,134 +259,122 @@ const NW = netWorth(H.total);
 fs.mkdirSync(OUT, { recursive: true });
 const notes = (() => { try { return JSON.parse(fs.readFileSync(path.join(OUT, "notes.json"), "utf8")); } catch { return {}; } })();
 const W = S.week, label = `${day(W.start)} – ${day(W.end)}`;
-const vsAvg = S.avg8 ? ((W.total / S.avg8 - 1) * 100) : null;
-// Rent is monthly, so a weekly "above/below usual" for it is noise
-const weekly = S.cats.filter((c) => c.c !== "Rent");
-const biggestUp = weekly.filter((c) => c.now - c.avg > 25).sort((a, b) => (b.now - b.avg) - (a.now - a.avg))[0];
-const biggestDown = weekly.filter((c) => c.avg - c.now > 25).sort((a, b) => (b.avg - b.now) - (a.avg - a.now))[0];
+const vsAvg = S.avg8 ? (W.total / S.avg8 - 1) * 100 : null;
+const monthName = day(S.month.key + "-01", { month: "long" });
+const monthPace = S.month.typToDate ? (S.month.total / S.month.typToDate - 1) * 100 : null;
 const topCharge = S.charges(W.rows)[0];
-const freshness = S.stale ? `Spending data runs through ${day(S.lastData)}; charges after that aren't included yet.` : null;
-const monthPace = S.month.typToDate ? ((S.month.total / S.month.typToDate - 1) * 100) : null;
+// Always say how fresh the bank data is; flag it when it's behind the week
+const freshness = S.stale
+  ? `Bank data only runs through ${day(S.lastData)}, so charges after that are missing.${syncStatus && syncStatus !== "synced" ? ` (Bank sync: ${syncStatus}.)` : ""}`
+  : `Bank data through ${day(S.lastData)}.`;
+// Write every non-ASCII character as an HTML entity so any viewer shows it right
+const ascii = (h) => h.replace(/[^\x00-\x7F]/gu, (c) => `&#${c.codePointAt(0)};`);
+const why = (m) => notes[m.ticker] || (m.news?.[0] ? `In the news: ${m.news[0].title}` : "No company news found this week.");
 
 const highlights = [
-  `Portfolio ${H.change >= 0 ? "gained" : "lost"} ${usd(Math.abs(H.change))} (${pct(H.ret)}) vs the S&amp;P 500's ${pct(H.spyRet)}.`,
-  `You spent ${usd(W.total)} this week, ${vsAvg == null ? "" : `${Math.abs(vsAvg).toFixed(0)}% ${vsAvg >= 0 ? "above" : "below"} your 8-week average (${usd(S.avg8)})`}.`,
-  biggestUp && `${esc(biggestUp.c)} ran ${usd(biggestUp.now - biggestUp.avg)} above usual (${usd(biggestUp.now)} vs ${usd(biggestUp.avg)} avg).`,
-  biggestDown && `${esc(biggestDown.c)} came in ${usd(biggestDown.avg - biggestDown.now)} under usual.`,
-  topCharge && `Biggest charge: ${esc(topCharge.name)}, ${usd(spendOf(topCharge), 2)} on ${day(topCharge.t.date)}.`,
-  H.up[0] && `Best mover: ${esc(H.up[0].ticker)} ${pct(H.up[0].ret)}${notes[H.up[0].ticker] ? ` — ${esc(notes[H.up[0].ticker])}` : ""}`,
-  H.down[0] && `${H.down[0].ret < 0 ? "Worst" : "Weakest"} mover: ${esc(H.down[0].ticker)} ${pct(H.down[0].ret)}${notes[H.down[0].ticker] ? ` — ${esc(notes[H.down[0].ticker])}` : ""}`,
-  `${day(S.month.key + "-01", { month: "long" })} so far: ${usd(S.month.total)}${S.month.budgetTotal ? ` of ${usd(S.month.budgetTotal)} budget` : ""}${monthPace == null ? "" : `, ${Math.abs(monthPace).toFixed(0)}% ${monthPace >= 0 ? "ahead of" : "behind"} your usual pace`}.`,
+  topCharge && `<b>Biggest charge:</b> ${esc(topCharge.name)}, ${usd(spendOf(topCharge), 2)} on ${day(topCharge.t.date)}.`,
+  H.up[0] && `<b>Best mover:</b> ${esc(H.up[0].ticker)} ${pct(H.up[0].ret)} (${sUsd(H.up[0].change)}). ${esc(why(H.up[0]))}`,
+  H.down[0] && `<b>${H.down[0].ret < 0 ? "Worst" : "Weakest"} mover:</b> ${esc(H.down[0].ticker)} ${pct(H.down[0].ret)} (${sUsd(H.down[0].change)}). ${esc(why(H.down[0]))}`,
 ].filter(Boolean);
 
-// ── Email ──
-// Kept compact (classes in one <style>, which Gmail supports) so it can be sent as the body.
-const tile = (k, v, sub, col) => `<td class="tile"><div class="k">${k}</div><div class="big">${v}</div><div class="k"${col ? ` style="color:${col}"` : ""}>${sub}</div></td>`;
-const email = `<html><head><style>
-.w{font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:${C.text};max-width:640px;margin:0 auto;line-height:1.5;font-size:14px}
-.k{font-size:12px;color:${C.muted}}.big{font-size:20px;font-weight:600;margin:2px 0}.tile{padding:12px;background:${C.soft};border-radius:8px;vertical-align:top;width:33%}
-h2{font-size:16px;margin:26px 0 8px;padding-top:14px;border-top:1px solid ${C.line}}table{border-collapse:collapse;width:100%;font-size:13px}
-.bars td{padding:3px 0}.bars .l{width:70px;color:${C.muted};white-space:nowrap;padding-right:8px}.bars .v{width:70px;text-align:right;white-space:nowrap;padding-left:8px}.bars .b td{font-weight:600;color:${C.text}}
-.bar{height:12px;border-radius:2px}.t td{padding:5px 0;border-top:1px solid ${C.line}}.t .h td{color:${C.muted};border-top:0}.r{text-align:right;white-space:nowrap}.m{color:${C.muted}}
-.warn{background:#fbf3df;color:#6b4b06;padding:8px 12px;border-radius:6px;font-size:13px}
-</style></head><body><div class="w">
-<div class="k">Ledger weekly · ${label}, ${W.end.slice(0, 4)}</div>
-<h1 style="font-size:22px;margin:4px 0 14px">Your week in money</h1>
-${freshness ? `<p class="warn">${freshness}</p>` : ""}
-<table style="border-collapse:separate;border-spacing:6px"><tr>
-${tile("Portfolio", usd(H.total), `${sUsd(H.change)} · ${pct(H.ret)} (S&amp;P ${pct(H.spyRet)})`, tone(H.change))}
-${tile("Spent this week", usd(W.total), vsAvg == null ? "" : `${pct(vsAvg, 0)} vs 8-wk avg`, tone(-(vsAvg || 0)))}
-${tile(day(S.month.key + "-01", { month: "long" }) + " to date", usd(S.month.total), S.month.budgetTotal ? `${Math.round((S.month.total / S.month.budgetTotal) * 100)}% of budget · day ${S.month.dayOfMonth}/${S.month.daysIn}` : `day ${S.month.dayOfMonth}/${S.month.daysIn}`)}
-</tr></table>
-<ul style="padding-left:18px">${highlights.map((x) => `<li>${x}</li>`).join("")}</ul>
-<h2>Spending, last 13 weeks</h2>
-${emailBars(S.weeks.map((w, i) => ({ label: day(w.start), v: w.total, bold: i === S.weeks.length - 1, color: i === S.weeks.length - 1 ? C.bar : C.bar2 })))}
-<div class="k">8-week average ${usd(S.avg8)} · last week ${usd(S.prev.total)}</div>
-<h2>This week by category</h2>
-<table class="t"><tr class="h"><td>Category</td><td class="r">This week</td><td class="r">Last week</td><td class="r">8-wk avg</td></tr>
-${S.cats.filter((c) => c.now > 0.5).slice(0, 10).map((c) => `<tr><td>${esc(c.c)}</td><td class="r"><b>${usd(c.now)}</b></td><td class="r m">${usd(c.prev)}</td><td class="r m">${usd(c.avg)}</td></tr>`).join("")}
-</table>
-<h2>Portfolio, weekly change</h2>
-${emailBars(H.weekly.slice(1).map((w, i) => { const p = H.weekly[i], v = p.value ? (w.value / p.value - 1) * 100 : 0; return { label: day(w.d), v, color: v >= 0 ? C.up : C.down, bold: i === H.weekly.length - 2 }; }), { fmt: (v) => pct(v) })}
-<div class="k">Week ending each date. Estimated with today's share counts.</div>
-<h2>Top movers</h2>
-<table class="t">${[...H.up, ...H.down].map((m) => `<tr><td style="width:60px"><b>${esc(m.ticker)}</b></td><td class="m">${esc(notes[m.ticker] || m.name || "")}</td><td class="r" style="color:${tone(m.ret)}">${pct(m.ret)}<br>${sUsd(m.change)}</td></tr>`).join("")}</table>
-<p class="k" style="margin-top:24px;padding-top:12px;border-top:1px solid ${C.line}">Open the attached report for every charge, every holding, net worth, the month vs budget, and the news behind the movers.${syncStatus ? ` Bank sync: ${esc(syncStatus)}.` : ""}</p>
-</div></body></html>`;
-// ── Full report ──
+const tiles = [
+  { k: "Portfolio", v: usd(H.total), sub: `${sUsd(H.change)} · ${pct(H.ret)} this week`, col: tone(H.change) },
+  { k: "Spent this week", v: usd(W.total), sub: vsAvg == null ? "" : `${pct(vsAvg, 0)} vs 8-week avg (${usd(S.avg8)})`, col: tone(-(vsAvg || 0)), sub2: `Last week ${usd(S.prev.total)}` },
+  { k: `${monthName} to date`, v: usd(S.month.total), sub: monthPace == null ? `Day ${S.month.dayOfMonth} of ${S.month.daysIn}` : `${pct(monthPace, 0)} vs usual by day ${S.month.dayOfMonth}`, col: monthPace == null ? null : tone(-monthPace), sub2: `Last month by now ${usd(S.month.lastToDay)}` },
+  { k: "Net worth", v: usd(NW.total), sub: `Income ${usd(S.income)} · invested ${usd(S.invested)} this week` },
+];
+
+// ── Email: header items only, every style inline (Gmail drops <style> blocks)
+const F = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
+const eTile = (t) => `<td width="50%" valign="top" style="padding:6px"><div style="background:${C.soft};border-radius:10px;padding:14px 16px">
+<div style="${F};font-size:12px;color:${C.muted}">${t.k}</div>
+<div style="${F};font-size:22px;font-weight:600;color:${C.text};margin:2px 0">${t.v}</div>
+<div style="${F};font-size:12px;color:${t.col || C.muted}">${t.sub}</div>${t.sub2 ? `<div style="${F};font-size:12px;color:${C.muted}">${t.sub2}</div>` : ""}</div></td>`;
+const email = ascii(`<div style="${F};color:${C.text};max-width:600px;margin:0 auto">
+<div style="${F};font-size:13px;color:${C.muted}">Ledger weekly · ${label}, ${W.end.slice(0, 4)}</div>
+<div style="${F};font-size:24px;font-weight:600;margin:2px 0 8px">This week's recap</div>
+<div style="${F};font-size:13px;${S.stale ? "background:#fbf3df;color:#6b4b06;padding:8px 12px;border-radius:8px" : `color:${C.muted}`};margin-bottom:8px">${freshness}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>${eTile(tiles[0])}${eTile(tiles[1])}</tr><tr>${eTile(tiles[2])}${eTile(tiles[3])}</tr></table>
+</div>`);
+
+// ── Report
+function svgPosNeg(items, { w = 640, h = 170, fmt = (v) => pct(v) }) {
+  const m = Math.max(...items.map((x) => Math.abs(x.v)), 0.1);
+  const L = 44, R = 8, T = 10, B = 24, bw = (w - L - R) / items.length, mid = T + (h - T - B) / 2, sc = (h - T - B) / 2 / m;
+  const bars = items.map((x, i) => { const y = x.v >= 0 ? mid - x.v * sc : mid, hh = Math.max(1, Math.abs(x.v) * sc);
+    return `<rect x="${(L + i * bw + bw * 0.18).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw * 0.64).toFixed(1)}" height="${hh.toFixed(1)}" rx="2" fill="${x.v >= 0 ? C.up : C.down}" opacity="${x.last ? 1 : 0.55}"><title>${esc(x.label)}: ${fmt(x.v)}</title></rect>` +
+      (x.tick ? `<text x="${(L + i * bw + bw / 2).toFixed(1)}" y="${h - 6}" text-anchor="middle" font-size="11" fill="${C.muted}">${esc(x.tick)}</text>` : ""); }).join("");
+  const axis = [m, 0, -m].map((v) => `<line x1="${L}" x2="${w - R}" y1="${mid - v * sc}" y2="${mid - v * sc}" stroke="${C.line}"/><text x="${L - 6}" y="${mid - v * sc + 4}" text-anchor="end" font-size="11" fill="${C.muted}">${fmt(v)}</text>`).join("");
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img">${axis}${bars}</svg>`;
+}
 const det = (title, sub, body, open = false) => `<details${open ? " open" : ""}><summary><span class="t">${title}</span>${sub ? `<span class="s">${sub}</span>` : ""}</summary><div class="b">${body}</div></details>`;
 const chargeRows = (rs) => `<table class="tbl">${rs.map((r) => `<tr><td class="d">${day(r.t.date)}</td><td>${esc(r.name)}${r.shared ? ` <span class="m">(your share of ${usd(r.shared.gross, 2)})</span>` : ""}${r.type === "refund" ? ' <span class="m">refund</span>' : ""}</td><td class="m">${esc(r.category)}</td><td class="n">${usd(spendOf(r), 2)}</td></tr>`).join("")}</table>`;
+const newsList = (m) => m.news?.length ? `<ul class="news">${m.news.map((n) => `<li><a href="${esc(n.link)}">${esc(n.title)}</a> <span class="m">${esc(n.publisher || "")} · ${new Date(n.t).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span></li>`).join("")}</ul>` : '<p class="m">No headlines this week.</p>';
+
 const catDetails = S.cats.filter((c) => c.now !== 0).map((c) => det(esc(c.c), `${usd(c.now)} <span class="m">· avg ${usd(c.avg)} · last wk ${usd(c.prev)}</span>`, chargeRows(S.charges(W.rows.filter((r) => r.category === c.c))))).join("");
-const weekTable = `<table class="tbl"><tr class="h"><td>Week</td>${S.cats.slice(0, 8).map((c) => `<td class="n">${esc(c.c)}</td>`).join("")}<td class="n">Total</td></tr>${[...S.weeks].reverse().map((w) => `<tr><td class="d">${day(w.start)}</td>${S.cats.slice(0, 8).map((c) => `<td class="n">${usd(w.byCategory[c.c] || 0)}</td>`).join("")}<td class="n"><b>${usd(w.total)}</b></td></tr>`).join("")}</table>`;
+const weekTable = `<div class="scroll"><table class="tbl"><tr class="h"><td>Week of</td>${S.cats.slice(0, 8).map((c) => `<td class="n">${esc(c.c)}</td>`).join("")}<td class="n">Total</td></tr>${[...S.weeks].reverse().map((w) => `<tr><td class="d">${day(w.start)}</td>${S.cats.slice(0, 8).map((c) => `<td class="n">${usd(w.byCategory[c.c] || 0)}</td>`).join("")}<td class="n"><b>${usd(w.total)}</b></td></tr>`).join("")}</table></div>`;
+const recurringTable = `<table class="tbl"><tr class="h"><td>Charge</td><td>Category</td><td class="n">Usual</td><td>Last</td><td></td></tr>${S.recurring.filter((r) => r.active).map((r) => `<tr><td>${esc(r.name)}</td><td class="m">${esc(r.category)}</td><td class="n">${usd(r.median, 2)}</td><td class="d">${day(r.lastDate)}</td><td>${r.change ? `<span class="pill ${r.change > 0 ? "neg" : "pos"}">price ${pct(r.change, 0)}</span>` : ""}${r.isNew ? ' <span class="pill">new</span>' : ""}</td></tr>`).join("")}</table>`;
+const lm = day(S.month.lastMonth + "-15", { month: "short" });
+const momTable = `<table class="tbl"><tr class="h"><td>Category</td><td class="n">${day(S.month.key + "-15", { month: "short" })} so far</td><td class="n">${lm} by day ${S.month.dayOfMonth}</td><td class="n">${lm} total</td><td class="n">3-mo avg</td></tr>${S.month.cats.map((c) => `<tr><td>${esc(c.c)}</td><td class="n"><b>${usd(c.now)}</b></td><td class="n" style="color:${c.now > c.lastToDay * 1.2 + 10 ? C.down : C.muted}">${usd(c.lastToDay)}</td><td class="n m">${usd(c.lastFull)}</td><td class="n m">${usd(c.avg3)}</td></tr>`).join("")}<tr class="tot"><td>Total</td><td class="n">${usd(S.month.total)}</td><td class="n">${usd(S.month.lastToDay)}</td><td class="n">${usd(S.month.months.at(-2)?.total || 0)}</td><td></td></tr></table>`;
 const idx = H.daily.length ? H.daily.map((p) => ({ d: p.d, you: (p.value / H.daily[0].value) * 100, spy: p.spy && H.daily[0].spy ? (p.spy / H.daily[0].spy) * 100 : null })) : [];
 const ticks = idx.length ? [0, Math.floor(idx.length / 3), Math.floor((2 * idx.length) / 3), idx.length - 1].map((i) => [i, day(idx[i].d)]) : [];
-const holdTable = (rs) => `<table class="tbl"><tr class="h"><td>Ticker</td><td>Name</td><td class="n">Value</td><td class="n">Weight</td><td class="n">Week</td><td class="n">Week $</td><td class="n">Total gain</td></tr>${rs.map((r) => `<tr><td><b>${esc(r.ticker)}</b></td><td class="m">${esc(r.name || "")}${r.cash ? " (cash)" : r.priced ? "" : " (no price)"}</td><td class="n">${usd(r.value)}</td><td class="n">${r.weight.toFixed(1)}%</td><td class="n" style="color:${tone(r.ret)}">${pct(r.ret)}</td><td class="n" style="color:${tone(r.change)}">${sUsd(r.change)}</td><td class="n" style="color:${tone(r.gain)}">${sUsd(r.gain)}${r.gainPct == null ? "" : ` <span class="m">${pct(r.gainPct, 0)}</span>`}</td></tr>`).join("")}</table>`;
-const groupTable = (gs) => `<table class="tbl"><tr class="h"><td></td><td class="n">Value</td><td class="n">Weight</td><td class="n">Week</td><td class="n">Week $</td></tr>${gs.map((g) => `<tr><td>${esc(g.k)} <span class="m">(${g.n})</span></td><td class="n">${usd(g.value)}</td><td class="n">${g.weight.toFixed(1)}%</td><td class="n" style="color:${tone(g.ret)}">${pct(g.ret)}</td><td class="n" style="color:${tone(g.change)}">${sUsd(g.change)}</td></tr>`).join("")}</table>`;
-const moverDetails = H.movers.map((m) => det(`${esc(m.ticker)} <span style="color:${tone(m.ret)}">${pct(m.ret)}</span>`, `${sUsd(m.change)} · ${esc(m.name || "")}`,
-  `${notes[m.ticker] ? `<p>${esc(notes[m.ticker])}</p>` : ""}${m.news?.length ? `<ul>${m.news.map((n) => `<li><a href="${esc(n.link)}">${esc(n.title)}</a> <span class="m">${esc(n.publisher || "")} · ${new Date(n.t).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span></li>`).join("")}</ul>` : '<p class="m">No headlines found for this week.</p>'}`)).join("");
-const budgetTable = `<table class="tbl"><tr class="h"><td>Category</td><td class="n">Spent</td><td class="n">Budget</td><td class="n">Typical month</td><td>Used</td></tr>${S.month.cats.map((c) => { const u = c.budget ? c.spent / c.budget : null; return `<tr><td>${esc(c.c)}</td><td class="n">${usd(c.spent)}</td><td class="n m">${c.budget ? usd(c.budget) : "—"}</td><td class="n m">${usd(c.typical)}</td><td style="width:30%">${u == null ? "" : `<div class="bar"><i style="width:${Math.min(100, u * 100).toFixed(0)}%;background:${u > 1 ? C.down : u > S.month.dayOfMonth / S.month.daysIn + 0.15 ? "#c98a1b" : C.up}"></i></div><span class="m">${Math.round(u * 100)}%</span>`}</td></tr>`; }).join("")}</table>`;
-const nwTable = `<table class="tbl"><tr><td>Investments (holdings above)</td><td class="n">${usd(H.total)}</td></tr>${NW.accts.map((a) => `<tr><td>${esc(a.label)} <span class="m">${esc(a.type)}</span></td><td class="n" style="color:${a.signed < 0 ? C.down : C.text}">${usd(a.signed)}</td></tr>`).join("")}<tr class="h"><td><b>Net worth</b></td><td class="n"><b>${usd(NW.total)}</b></td></tr></table>${NW.snapshots.length ? `<p class="m">Monthly snapshots: ${NW.snapshots.map((s) => `${esc(s.month)} ${usd(s.netWorth)}`).join(" · ")}</p>` : ""}`;
-const recurringTable = `<table class="tbl"><tr class="h"><td>Charge</td><td>Category</td><td class="n">Usual</td><td>Last</td><td></td></tr>${S.recurring.filter((r) => r.active).map((r) => `<tr><td>${esc(r.name)}</td><td class="m">${esc(r.category)}</td><td class="n">${usd(r.median, 2)}</td><td class="d">${day(r.lastDate)}</td><td class="m">${r.change ? `price ${pct(r.change, 0)}` : ""}${r.isNew ? " new" : ""}</td></tr>`).join("")}</table>`;
+const top10 = H.top10.map((r, i) => det(`<b>${i + 1}. ${esc(r.ticker)}</b> <span class="m">${esc(r.name || "")}</span>`, `${usd(r.value)} · <span style="color:${tone(r.ret)}">${pct(r.ret)} · ${sUsd(r.change)}</span>`,
+  `<p class="m">${r.weight.toFixed(1)}% of portfolio · total gain <span style="color:${tone(r.gain)}">${sUsd(r.gain)}${r.gainPct == null ? "" : ` (${pct(r.gainPct, 0)})`}</span></p>${notes[r.ticker] ? `<p>${esc(notes[r.ticker])}</p>` : ""}${newsList(r)}`)).join("");
+const holdTable = `<div class="scroll"><table class="tbl"><tr class="h"><td>Ticker</td><td>Name</td><td class="n">Value</td><td class="n">Weight</td><td class="n">Week</td><td class="n">Week $</td><td class="n">Total gain</td></tr>${H.rows.map((r) => `<tr><td><b>${esc(r.ticker)}</b></td><td class="m">${esc(r.name || "")}${r.cash ? " (cash)" : r.priced ? "" : " (no price)"}</td><td class="n">${usd(r.value)}</td><td class="n">${r.weight.toFixed(1)}%</td><td class="n" style="color:${tone(r.ret)}">${pct(r.ret)}</td><td class="n" style="color:${tone(r.change)}">${sUsd(r.change)}</td><td class="n" style="color:${tone(r.gain)}">${sUsd(r.gain)}</td></tr>`).join("")}</table></div>`;
+const tradesBody = H.trades == null ? '<p class="m">Tracking starts this week: next Sunday\'s report will list any buys and sells since today.</p>'
+  : !H.trades.length ? `<p class="m">No buys or sells since ${day(H.since)}.</p>`
+  : `<table class="tbl"><tr class="h"><td>Ticker</td><td></td><td class="n">Shares</td><td class="n">About</td></tr>${H.trades.map((t) => `<tr><td><b>${esc(t.ticker)}</b> <span class="m">${esc(t.name || "")}</span></td><td><span class="pill ${t.delta > 0 ? "pos" : "neg"}">${t.kind}</span></td><td class="n">${+t.from.toFixed(4)} → ${+t.to.toFixed(4)}</td><td class="n">${sUsd(t.value)}</td></tr>`).join("")}</table>`;
+const marketRows = H.market.map((m) => `<tr><td>${esc(m.name)}</td><td class="n">${m.now == null ? "—" : m.bps ? m.now.toFixed(2) + "%" : m.sym === "BTC-USD" || m.sym === "CL=F" ? usd(m.now, m.sym === "CL=F" ? 2 : 0) : m.now.toLocaleString("en-US", { maximumFractionDigits: 0 })}</td><td class="n" style="color:${m.change == null ? C.muted : tone(m.change)}">${m.change == null ? "—" : m.bps ? `${m.change > 0 ? "+" : m.change < 0 ? "−" : ""}${Math.abs(m.change).toFixed(0)} bps` : pct(m.change)}</td></tr>`).join("");
+const nwPoints = [...NW.snapshots.map((s) => ({ label: day(s.month + "-15", { month: "short" }), v: s.netWorth }))];
+const nwChart = nwPoints.length >= 2 ? svgBars(nwPoints.map((p, i) => ({ v: p.v, label: p.label, tick: p.label, color: i === nwPoints.length - 1 ? C.bar : C.bar2 })), { h: 170 }) : "";
 
-const report = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ledger weekly · ${label}</title>
-<style>
-body{font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:${C.text};max-width:760px;margin:0 auto;padding:16px;line-height:1.5;font-size:15px}
-h1{font-size:24px;margin:4px 0 12px}h2{font-size:18px;margin:28px 0 8px}
-.m{color:${C.muted}}.k{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:12px 0}
-.k div{background:${C.soft};border-radius:10px;padding:12px}.k b{display:block;font-size:20px}.k small{color:${C.muted}}
-details{border:1px solid ${C.line};border-radius:10px;margin:8px 0;background:#fff}summary{cursor:pointer;padding:10px 14px;display:flex;justify-content:space-between;gap:12px;list-style:none}
-summary::-webkit-details-marker{display:none}summary .t::before{content:"▸ ";color:${C.muted}}details[open]>summary .t::before{content:"▾ "}summary .s{text-align:right}
-.b{padding:0 14px 12px}.tbl{width:100%;border-collapse:collapse;font-size:13px}.tbl td{padding:5px 6px;border-top:1px solid ${C.line}}.tbl .h td{color:${C.muted};border-top:0}
-.n{text-align:right;white-space:nowrap}.d{white-space:nowrap;color:${C.muted}}.bar{display:inline-block;width:70%;height:8px;background:${C.soft};border-radius:4px;margin-right:6px;vertical-align:middle}.bar i{display:block;height:8px;border-radius:4px}
-.note{background:#fbf3df;color:#6b4b06;padding:8px 12px;border-radius:8px;font-size:13px}a{color:${C.bar}}.leg span{display:inline-block;margin-right:14px;font-size:12px;color:${C.muted}}.leg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
-</style></head><body>
-<div class="m">Ledger weekly · ${label}, ${W.end.slice(0, 4)}</div><h1>Your week in money</h1>
-${freshness ? `<p class="note">${freshness}</p>` : ""}
-<div class="k"><div><small>Portfolio</small><b>${usd(H.total)}</b><span style="color:${tone(H.change)}">${sUsd(H.change)} · ${pct(H.ret)}</span> <small>S&amp;P ${pct(H.spyRet)}</small></div>
-<div><small>Spent this week</small><b>${usd(W.total)}</b><small>8-wk avg ${usd(S.avg8)} · last wk ${usd(S.prev.total)}</small></div>
-<div><small>${day(S.month.key + "-01", { month: "long" })} to date</small><b>${usd(S.month.total)}</b><small>${S.month.budgetTotal ? `budget ${usd(S.month.budgetTotal)} · ` : ""}typical ${S.month.typToDate == null ? "—" : usd(S.month.typToDate)} by day ${S.month.dayOfMonth}</small></div>
-<div><small>Net worth</small><b>${usd(NW.total)}</b><small>income ${usd(S.income)} · invested ${usd(S.invested)} this week</small></div></div>
-<ul>${highlights.map((x) => `<li>${x}</li>`).join("")}</ul>
+const report = ascii(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>This week's recap · ${label}</title>
+<style>${REPORT_CSS}</style></head><body><main>
+<header><div class="eyebrow">Ledger weekly · ${label}, ${W.end.slice(0, 4)}</div><h1>This week's recap</h1><p class="fresh${S.stale ? " stale" : ""}">${freshness}</p></header>
+<section class="tiles">${tiles.map((t) => `<div class="tile"><div class="k">${t.k}</div><div class="v">${t.v}</div><div class="s" style="color:${t.col || C.muted}">${t.sub}</div>${t.sub2 ? `<div class="s">${t.sub2}</div>` : ""}</div>`).join("")}</section>
+<section class="card"><ul class="hl">${highlights.map((x) => `<li>${x}</li>`).join("")}</ul></section>
+
+<h2>Markets this week</h2>
+<section class="card"><table class="tbl"><tr class="h"><td></td><td class="n">Level</td><td class="n">Week</td></tr>${marketRows}</table></section>
 
 <h2>Spending this week</h2>
-${svgBars(S.weeks.map((w, i) => ({ v: w.total, label: `Week of ${day(w.start)}`, tick: i % 3 === 0 || i === S.weeks.length - 1 ? day(w.start) : "", color: i === S.weeks.length - 1 ? C.bar : C.bar2 })), { avg: S.avg8 })}
-${det("By category", `${S.cats.filter((c) => c.now !== 0).length} categories · tap one for its charges`, catDetails, true)}
-${det("All charges this week", `${S.charges(W.rows).length} charges`, chargeRows(S.charges(W.rows)))}
-${det("Biggest charges", "", chargeRows(S.charges(W.rows).slice(0, 8)))}
-${det("New merchants", `${S.newMerchants.length}`, S.newMerchants.length ? chargeRows(S.newMerchants) : '<p class="m">None this week.</p>')}
-${det("Subscriptions and bills", `${S.recurringThisWeek.length} hit this week`, (S.recurringThisWeek.length ? chargeRows(S.recurringThisWeek) : '<p class="m">None hit this week.</p>') + "<p><b>All active recurring charges</b></p>" + recurringTable)}
-${det("Week by week (13 weeks)", "top categories", weekTable)}
+<section class="card">${svgBars(S.weeks.map((w, i) => ({ v: w.total, label: `Week of ${day(w.start)}`, tick: i % 3 === 0 || i === S.weeks.length - 1 ? day(w.start) : "", color: i === S.weeks.length - 1 ? C.bar : C.bar2 })), { avg: S.avg8 })}</section>
+${det("By category", `${S.cats.filter((c) => c.now !== 0).length} categories`, catDetails, true)}
+${det("All charges this week", `${S.charges(W.rows).length}`, chargeRows(S.charges(W.rows)))}
+${det("Biggest charges", "top 8", chargeRows(S.charges(W.rows).slice(0, 8)))}
+${det("Subscriptions and bills", `${S.recurringThisWeek.length} this week`, (S.recurringThisWeek.length ? chargeRows(S.recurringThisWeek) : '<p class="m">None hit this week.</p>') + '<h3>All active recurring charges</h3>' + recurringTable)}
+${det("Week by week", "13 weeks", weekTable)}
 
 <h2>${day(S.month.key + "-01", { month: "long", year: "numeric" })} so far</h2>
-${svgBars(S.month.months.map((m) => ({ v: m.total, label: m.m, tick: day(m.m + "-15", { month: "short" }) + (m.partial ? " (so far)" : ""), color: m.partial ? C.bar : C.bar2 })), { avg: null, h: 160 })}
-${det("Budget by category", `${usd(S.month.total)} of ${usd(S.month.budgetTotal)} · day ${S.month.dayOfMonth} of ${S.month.daysIn}`, budgetTable, true)}
-${det("All charges this month", `${S.charges(S.month.rows).length} charges`, chargeRows(S.charges(S.month.rows)))}
+<section class="card">${svgBars(S.month.months.map((m) => ({ v: m.total, label: m.m, tick: day(m.m + "-15", { month: "short" }) + (m.partial ? " so far" : ""), color: m.partial ? C.bar : C.bar2 })), { h: 160 })}</section>
+${det("Categories, month over month", `${usd(S.month.total)} vs ${usd(S.month.lastToDay)} last month by day ${S.month.dayOfMonth}`, momTable, true)}
+${det("All charges this month", `${S.charges(S.month.rows).length}`, chargeRows(S.charges(S.month.rows)))}
 
 <h2>Portfolio</h2>
-<div class="leg"><span><i style="background:${C.bar}"></i>Your portfolio</span><span><i style="background:${C.spy}"></i>S&amp;P 500 (SPY)</span><span>13 weeks, start = 100</span></div>
-${idx.length ? svgLine(idx, { series: [{ key: "spy", color: C.spy, dash: "4 3" }, { key: "you", color: C.bar, width: 2.5 }], labels: ticks, fmtY: (v) => v.toFixed(0) }) : '<p class="m">No price history available.</p>'}
-${det("Movers and why", "news from the week", moverDetails, true)}
-${det("All holdings", `${H.rows.length} positions`, holdTable(H.rows))}
-${det("By account", "", groupTable(H.byAccount))}
-${det("By sector", "", groupTable(H.bySector))}
+<section class="card"><div class="leg"><span><i style="background:${C.bar}"></i>Your portfolio</span><span><i style="background:${C.spy}"></i>S&amp;P 500</span><span>13 weeks, start = 100</span></div>
+${idx.length ? svgLine(idx, { series: [{ key: "spy", color: C.spy, dash: "4 3" }, { key: "you", color: C.bar, width: 2.5 }], labels: ticks }) : '<p class="m">No price history available.</p>'}
+<div class="leg" style="margin-top:12px"><span>Weekly change</span></div>
+${svgPosNeg(H.weekly.slice(1).map((w, i) => { const p = H.weekly[i]; return { v: p.value ? (w.value / p.value - 1) * 100 : 0, label: `Week ending ${day(w.d)}`, tick: i % 3 === 0 || i === H.weekly.length - 2 ? day(w.d) : "", last: i === H.weekly.length - 2 }; }), {})}
+<p class="m small">Past weeks use today's share counts.</p></section>
+${det("Top 10 holdings", "by value · tap for news", top10, true)}
+${det("Buys and sells", H.trades == null ? "starts next week" : `${H.trades.length} since ${day(H.since)}`, tradesBody)}
+${det("All holdings", `${H.rows.length} positions`, holdTable)}
 ${det("Weekly values", "13 weeks", `<table class="tbl"><tr class="h"><td>Week ending</td><td class="n">Value</td><td class="n">Change</td><td class="n">S&amp;P</td></tr>${H.weekly.slice(1).map((w, i) => { const p = H.weekly[i]; return `<tr><td class="d">${day(w.d)}</td><td class="n">${usd(w.value)}</td><td class="n" style="color:${tone(w.value - p.value)}">${pct((w.value / p.value - 1) * 100)}</td><td class="n m">${p.spy && w.spy ? pct((w.spy / p.spy - 1) * 100) : "—"}</td></tr>`; }).reverse().join("")}</table>`)}
 
 <h2>Net worth</h2>
-${det("Accounts", usd(NW.total), nwTable)}
-
-<h2>About this report</h2>
-<p class="m" style="font-size:13px">Week = ${day(W.start)} to ${day(W.end)}. Spending uses Ledger's own rules: refunds reduce a category, and transfers, income and investments aren't spending. Portfolio history uses today's share counts (Ledger doesn't record past trades), so earlier weeks are estimates. Prices from Yahoo Finance as of ${day(END)}.${H.missing.length ? ` No price for: ${H.missing.map(esc).join(", ")}.` : ""}${syncStatus ? ` Bank sync: ${esc(syncStatus)}.` : ""} Built ${new Date().toLocaleString("en-US")}.</p>
-</body></html>`;
+<section class="card">${nwChart}<p class="m small">${NW.snapshots.length < 12 ? `Monthly snapshots from Ledger (${NW.snapshots.length} so far; the chart grows to 12 months).` : "Last 12 months, from Ledger's monthly snapshots."}</p></section>
+${det("Accounts", usd(NW.total), `<table class="tbl"><tr><td>Investments (holdings)</td><td class="n">${usd(H.total)}</td></tr>${NW.accts.map((a) => `<tr><td>${esc(a.label)} <span class="m">${esc(a.type)}</span></td><td class="n" style="color:${a.signed < 0 ? C.down : C.text}">${usd(a.signed)}</td></tr>`).join("")}<tr class="tot"><td>Net worth</td><td class="n">${usd(NW.total)}</td></tr></table>`)}
+</main></body></html>`);
 
 const reportName = `report-${END}.html`;
 fs.writeFileSync(path.join(OUT, "email.html"), email);
 fs.writeFileSync(path.join(OUT, reportName), report);
 fs.writeFileSync(path.join(OUT, "summary.json"), JSON.stringify({
   end: END, start: W.start, label, reportFile: path.join(OUT, reportName), emailFile: path.join(OUT, "email.html"),
-  subject: `Ledger weekly · ${label}: portfolio ${pct(H.ret)}, spent ${usd(W.total)}`,
+  subject: `This week's recap · ${label}: portfolio ${pct(H.ret)}, spent ${usd(W.total)}`,
   dataThrough: S.lastData, stale: S.stale, sync: syncStatus, missingPrices: H.missing,
-  portfolio: { total: H.total, change: H.change, ret: H.ret, spyRet: H.spyRet },
-  spending: { week: W.total, lastWeek: S.prev.total, avg8: S.avg8, monthToDate: S.month.total, budget: S.month.budgetTotal },
+  portfolio: { total: H.total, change: H.change, ret: H.ret },
+  spending: { week: W.total, lastWeek: S.prev.total, avg8: S.avg8, monthToDate: S.month.total },
   movers: H.movers.map((m) => ({ ticker: m.ticker, name: m.name, ret: +m.ret.toFixed(2), change: Math.round(m.change), headlines: (m.news || []).map((n) => `${n.title} (${n.publisher})`) })),
 }, null, 2));
 console.log(`Wrote ${path.join(OUT, "email.html")}\nWrote ${path.join(OUT, reportName)}\nWrote ${path.join(OUT, "summary.json")}`);
