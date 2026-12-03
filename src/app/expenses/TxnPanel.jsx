@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { CATEGORIES, SPEND_CATEGORIES, plaidCategory } from "../../lib/expenses/engine.js";
 import { addMonths, monthLabel } from "../../lib/expenses/stats.js";
@@ -17,7 +17,7 @@ const pfcHint = (t) => {
 };
 
 // Detail and editing for one transaction
-export function TxnPanel({ x, r, onCategory }) {
+export function TxnPanel({ x, r, onCategory, onMatch }) {
   const hidden = usePrivacy();
   const t = r.t;
   const [name, setName] = useState(x.merchants[r.merchant] || "");
@@ -28,13 +28,7 @@ export function TxnPanel({ x, r, onCategory }) {
   const ownMonth = t.date.slice(0, 7);
   const monthOptions = [-2, -1, 1, 2].map((n) => addMonths(ownMonth, n));
 
-  // For money paid back to you: charges it could be repaying (larger, within 30 days)
-  const candidates = useMemo(() => {
-    if (t.category !== "Reimbursement") return [];
-    const day = (d) => new Date(d + "T12:00:00").getTime() / 86400000;
-    return x.transactions.filter((e) => e.amount < 0 && Math.abs(e.amount) > amount && Math.abs(day(e.date) - day(t.date)) <= 30)
-      .sort((a, b) => Math.abs(day(a.date) - day(t.date)) - Math.abs(day(b.date) - day(t.date))).slice(0, 12);
-  }, [x.transactions, t, amount]);
+  const paired = t.pairWith ? x.transactions.find((e) => e.id === t.pairWith) : null;
 
   const saveSplits = (next) => {
     const clean = next.filter((p) => p.category && Number(p.amount) > 0).map((p) => ({ category: p.category, amount: +Number(p.amount).toFixed(2) }));
@@ -68,19 +62,26 @@ export function TxnPanel({ x, r, onCategory }) {
       </Row>
 
       {t.category === "Reimbursement" && (
-        <Row label="Counts against" hint="Reimbursements are negative spending. Pick the category this pays back; left automatic, a roommate's rent reduces Rent and anything else reduces all of that month's spending evenly.">
-          <select value={t.offsets || ""} onChange={(e) => x.updateTxn(t.id, { offsets: e.target.value || undefined })} style={{ padding: "7px 8px" }}>
-            <option value="">Automatic</option>
-            {SPEND_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-        </Row>
-      )}
-      {t.category === "Reimbursement" && (
-        <Row label="Pays back" hint="A specific charge: reduces it to your share. Left automatic, it pairs with a nearby rent payment.">
-          <select value={t.pairWith || ""} onChange={(e) => x.updateTxn(t.id, { pairWith: e.target.value || undefined })} style={{ padding: "7px 8px", maxWidth: "100%" }}>
-            <option value="">Automatic</option>
-            {candidates.map((c) => <option key={c.id} value={c.id}>{c.date}: {c.description.slice(0, 34)} ({money(Math.abs(c.amount))})</option>)}
-          </select>
+        <Row label="Pays back" hint="Reimbursements are negative spending. Match one to the charge it covers (that charge drops to your share), or mark it general to reduce the month's total. A category works too, for paybacks that cover several things.">
+          <div style={{ display: "grid", gap: 8 }}>
+            <div style={{ fontSize: 13.5 }}>
+              {t.pairWith ? <>Matched to <strong>{paired ? `${paired.description.slice(0, 40)} (${money(Math.abs(paired.amount))}, ${paired.date})` : "a charge"}</strong></>
+                : t.general ? "General: reduces this month's total spending"
+                : t.offsets ? <>Reduces {t.offsets}</>
+                : r.matchedTo ? "Matched automatically to a rent payment"
+                : "Not matched yet"}
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {onMatch && <button className="btn" onClick={onMatch}>{t.pairWith ? "Change match…" : "Match to a charge…"}</button>}
+              {!t.general && <button className="btn btn-ghost" onClick={() => x.updateTxn(t.id, { general: true, pairWith: undefined, offsets: undefined })}>Mark general</button>}
+              <select value={t.offsets || ""} onChange={(e) => x.updateTxn(t.id, { offsets: e.target.value || undefined, general: undefined, pairWith: undefined })}
+                aria-label="Reduce a category" style={{ padding: "6px 8px" }}>
+                <option value="">{t.offsets ? "No category" : "Or reduce a category…"}</option>
+                {SPEND_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+              {(t.pairWith || t.general || t.offsets) && <button className="btn btn-ghost" onClick={() => x.updateTxn(t.id, { pairWith: undefined, general: undefined, offsets: undefined })}>Clear</button>}
+            </div>
+          </div>
         </Row>
       )}
 

@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Check, ListFilter, MessageSquare, Search, Sparkles, Split } from "lucide-react";
-import { CATEGORIES, categoryColor, plaidCategory } from "../../lib/expenses/engine.js";
+import { CATEGORIES, categoryColor, monthOf, normalizeMerchant, plaidCategory, prettyMerchant, reimbursementStatus } from "../../lib/expenses/engine.js";
 import { monthLabel } from "../../lib/expenses/stats.js";
 import { Drawer, Money, Seg, SectionHead, money, usePrivacy } from "../ui.jsx";
 import { TxnPanel } from "./TxnPanel.jsx";
 import { RulesPanel } from "./RulesPanel.jsx";
 import { AIReviewModal } from "./AIReviewModal.jsx";
+import { ReimbursementMatcher } from "./ReimbursementMatcher.jsx";
 import { askAI, useAIStatus } from "./AskBox.jsx";
 
 const KINDS = [
@@ -40,13 +41,28 @@ export function Transactions({ x, month, onToast }) {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [offer, setOffer] = useState(null); // pending "make it a rule?"
   const [aiReview, setAiReview] = useState(false);
+  const [matching, setMatching] = useState(null); // queue of reimbursement ids
 
-  // One row per transaction (split parts rolled back together)
+  // One row per transaction (split parts rolled back together). Reimbursements matched to
+  // a charge aren't in the spending rows (they live inside that charge), so add them back.
   const byId = useMemo(() => {
     const map = new Map();
     for (const r of x.rows) if (!map.has(r.t.id)) map.set(r.t.id, r);
+    for (const t of x.transactions) {
+      if (map.has(t.id)) continue;
+      const merchant = normalizeMerchant(t.description);
+      map.set(t.id, { t, type: "reimbursement", month: monthOf(t), merchant, name: x.merchants[merchant] || t.merchantName || prettyMerchant(merchant), logo: t.logo || null, matchedTo: t.pairWith || true });
+    }
     return map;
-  }, [x.rows]);
+  }, [x.rows, x.transactions, x.merchants]);
+  const status = useMemo(() => reimbursementStatus(x.transactions, x.profile), [x.transactions, x.profile]);
+  const reimb = useMemo(() => {
+    const open = [], general = [];
+    for (const [id, s] of status) { if (s === "open") open.push(id); else if (s === "general") general.push(id); }
+    const newest = (a, b) => (byId.get(b)?.t.date || "").localeCompare(byId.get(a)?.t.date || "");
+    const amount = (ids) => ids.reduce((s, id) => s + Math.abs(byId.get(id)?.t.amount || 0), 0);
+    return { open: open.sort(newest), general: general.sort(newest), openAmt: amount(open), generalAmt: amount(general) };
+  }, [status, byId]);
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
     let out = [...byId.values()].filter((r) =>
@@ -72,6 +88,23 @@ export function Transactions({ x, month, onToast }) {
     <div style={{ display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)" }}>
       {review.length > 0 && <ReviewQueue x={x} review={review} onChange={changeCategory} onToast={onToast} />}
       {aiReview && <AIReviewModal x={x} onClose={() => setAiReview(false)} onToast={onToast} />}
+      {(reimb.open.length > 0 || reimb.general.length > 0) && (
+        <section className="panel" style={{ padding: "14px 18px", display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap",
+          borderColor: reimb.open.length ? "var(--accent-bd)" : "var(--rule)" }}>
+          <div style={{ flex: "1 1 300px" }}>
+            <div style={{ fontWeight: 500 }}>
+              {reimb.open.length ? <>Reimbursements to match <span className="v2-chip" style={{ cursor: "default", padding: "0 8px", marginLeft: 4 }}>{reimb.open.length}</span></> : "Reimbursements"}
+            </div>
+            <div style={{ fontSize: 12.5, color: "var(--text-3)", marginTop: 3 }}>
+              {reimb.open.length > 0 && <>{money(reimb.openAmt, { hidden })} people paid you back, not yet matched to what it covers. </>}
+              {reimb.general.length > 0 && <>{reimb.general.length} marked general ({money(reimb.generalAmt, { hidden })}), reducing their month's total.</>}
+            </div>
+          </div>
+          {reimb.general.length > 0 && <button className="btn btn-ghost" onClick={() => setMatching(reimb.general)}>Review general</button>}
+          {reimb.open.length > 0 && <button className="btn btn-primary" onClick={() => setMatching(reimb.open)}>Match {reimb.open.length}</button>}
+        </section>
+      )}
+      {matching && <ReimbursementMatcher x={x} ids={matching} byId={byId} status={status} onClose={() => setMatching(null)} onToast={onToast} />}
 
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <label style={{ display: "flex", alignItems: "center", gap: 8, background: "var(--panel)", border: "1px solid var(--rule-strong)",
@@ -136,6 +169,9 @@ export function Transactions({ x, month, onToast }) {
                   <td>
                     <span className={`fig ${out ? "" : "up"}`}>{money(Math.abs(r.t.amount) * (out ? 1 : 1), { hidden, signed: !out })}</span>
                     {r.shared && <div style={{ fontSize: 11.5, color: "var(--text-3)" }}>your share {money(r.shared.yours, { hidden })}</div>}
+                    {(r.matchedTo || r.t.pairWith) && <div style={{ fontSize: 11.5, color: "var(--text-3)" }}>pays back {byId.get(r.t.pairWith || r.matchedTo)?.name || "a charge"}{r.general ? <>; {money(r.amount, { hidden })} extra is general</> : ""}</div>}
+                    {status.get(r.t.id) === "general" && <div style={{ fontSize: 11.5, color: "var(--text-3)" }}>general</div>}
+                    {status.get(r.t.id) === "open" && <button className="v2-link" style={{ fontSize: 11.5 }} onClick={(e) => { e.stopPropagation(); setMatching([r.t.id]); }}>match</button>}
                   </td>
                 </tr>
               );
@@ -164,7 +200,7 @@ export function Transactions({ x, month, onToast }) {
       )}
 
       <Drawer open={!!open} onClose={() => setOpenId(null)} label="Transaction details">
-        {open && <TxnPanel x={x} r={open} onCategory={(c) => changeCategory(open.t.id, c)} />}
+        {open && <TxnPanel x={x} r={open} onCategory={(c) => changeCategory(open.t.id, c)} onMatch={() => { setOpenId(null); setMatching([open.t.id]); }} />}
       </Drawer>
       <Drawer open={rulesOpen} onClose={() => setRulesOpen(false)} width={560} label="Categorization rules">
         {rulesOpen && <RulesPanel x={x} />}

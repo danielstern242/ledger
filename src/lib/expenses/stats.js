@@ -20,10 +20,10 @@ export function lastDataDate(rows) {
 }
 
 // Spending by category for a set of rows. Refunds reduce their category. Reimbursements
-// are negative spending: one paired with a specific charge already shrank that charge
-// (engine.js); the rest reduce, in order of preference, the category set on them
-// ("offsets"), Rent when it's a roommate's rent, or else the whole period's spending
-// in proportion to each category.
+// are negative spending: one matched to a specific charge already shrank that charge
+// (engine.js); "general" ones reduce only the period's total (see generalOf); the rest
+// reduce, in order of preference, the category set on them ("offsets"), Rent when it's
+// a roommate's rent, or else the whole period's spending in proportion to each category.
 const RENT_WORD = /\bRENT\b/i;
 export function spendByCategory(rows) {
   const by = {};
@@ -31,7 +31,7 @@ export function spendByCategory(rows) {
     if (r.type === "expense") by[r.category] = (by[r.category] || 0) + r.amount;
     else if (r.type === "refund") by[r.category] = (by[r.category] || 0) - r.amount;
   }
-  const reimb = rows.filter((r) => r.type === "reimbursement");
+  const reimb = rows.filter((r) => r.type === "reimbursement" && !r.t.general && !r.general);
   // Anyone who has sent you rent: their other payments are rent too
   const rentSenders = new Set(reimb.filter((r) => RENT_WORD.test(r.t.description)).map((r) => r.merchant));
   let pool = 0;
@@ -54,12 +54,16 @@ export function spendByCategory(rows) {
   return by;
 }
 
+// Reimbursements marked "general": they reduce the period's total spending, not a category
+export const generalOf = (rows) => rows.filter((r) => r.type === "reimbursement" && (r.t.general || r.general)).reduce((s, r) => s + r.amount, 0);
+
 export function summarize(rows) {
   const byCategory = spendByCategory(rows);
-  const spend = Object.values(byCategory).reduce((s, v) => s + v, 0);
+  const general = generalOf(rows);
+  const spend = Math.max(0, Object.values(byCategory).reduce((s, v) => s + v, 0) - general);
   const income = rows.filter((r) => r.type === "income").reduce((s, r) => s + r.amount, 0);
   const invested = investedOf(rows);
-  return { spend, income, invested, saved: income - spend, savingsRate: income > 0 ? ((income - spend) / income) * 100 : null, byCategory };
+  return { spend, income, invested, saved: income - spend, savingsRate: income > 0 ? ((income - spend) / income) * 100 : null, byCategory, general };
 }
 
 export const rowsInMonth = (rows, m) => rows.filter((r) => r.month === m);
@@ -177,7 +181,7 @@ export function dayIndex(r, P) {
 export function periodSeries(rows, P, n) {
   const periods = Array.from({ length: n }, (_, i) => shiftPeriod(P, i - n + 1));
   return periods.map((p) => {
-    const by = spendByCategory(rowsInPeriod(rows, p));
-    return { period: p, byCategory: by, total: Object.values(by).reduce((a, b) => a + b, 0) };
+    const rs = rowsInPeriod(rows, p), by = spendByCategory(rs), general = generalOf(rs);
+    return { period: p, byCategory: by, general, total: Math.max(0, Object.values(by).reduce((a, b) => a + b, 0) - general) };
   });
 }

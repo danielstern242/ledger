@@ -45,3 +45,40 @@ test("transfers back from the brokerage are Investments, and they reduce the amo
   assert.equal(m.txns[0].category, "Investments");
   assert.equal(m.txns[0].needsReview, undefined);
 });
+
+test("reimbursements: several can pay back one charge; general reduces only the total; status", async () => {
+  const { analyze, reimbursementStatus } = await import("../src/lib/expenses/engine.js");
+  const { summarize } = await import("../src/lib/expenses/stats.js");
+  const txns = [
+    { id: "d", date: "2026-11-05", description: "TST* LUCCA DELI", amount: -200, source: "credit", category: "Dining" },
+    { id: "s", date: "2026-12-20", description: "Zelle payment from SAM", amount: 60, source: "checking", category: "Reimbursement", pairWith: "d" },
+    { id: "n", date: "2026-11-06", description: "Zelle payment from NINA", amount: 70, source: "checking", category: "Reimbursement", pairWith: "d" },
+    { id: "g", date: "2026-11-10", description: "VENMO DES:CASHOUT", amount: 50, source: "checking", category: "Reimbursement", general: true },
+    { id: "o", date: "2026-11-11", description: "Zelle payment from PAT", amount: 10, source: "checking", category: "Reimbursement" },
+    { id: "x", date: "2026-11-12", description: "TARGET", amount: -100, source: "credit", category: "Shopping" },
+  ];
+  const rows = analyze(txns, {});
+  const lucca = rows.find((r) => r.t.id === "d");
+  assert.equal(lucca.amount, 70); // 200 − 60 (paid back 6 weeks later) − 70
+  assert.ok(!rows.some((r) => r.t.id === "s" || r.t.id === "n")); // matched ones live inside the charge
+  const nov = summarize(rows.filter((r) => r.month === "2026-11"));
+  assert.equal(Math.round(nov.byCategory.Shopping), 94); // the open $10 spreads; general doesn't touch categories
+  assert.equal(nov.general, 50);
+  assert.equal(Math.round(nov.spend), Math.round(70 + 100 - 10 - 50));
+  const st = reimbursementStatus(txns, {});
+  assert.deepEqual(Object.fromEntries(st), { s: "matched", n: "matched", g: "general", o: "open" });
+});
+
+test("a payback bigger than its charge: the charge goes to 0 and the rest counts as general", async () => {
+  const { analyze } = await import("../src/lib/expenses/engine.js");
+  const { summarize } = await import("../src/lib/expenses/stats.js");
+  const rows = analyze([
+    { id: "c", date: "2026-10-05", description: "CHEESECAKE", amount: -300, source: "credit", category: "Dining" },
+    { id: "v", date: "2026-10-29", description: "VENMO DES:CASHOUT", amount: 440.3, source: "checking", category: "Reimbursement", pairWith: "c" },
+    { id: "t", date: "2026-10-12", description: "TARGET", amount: -100, source: "credit", category: "Shopping" },
+  ], {});
+  const s = summarize(rows);
+  assert.equal(s.byCategory.Dining, undefined);
+  assert.equal(s.general, 140.3);
+  assert.equal(Math.round(s.spend * 100) / 100, 100 - 140.3 < 0 ? 0 : 100 - 140.3);
+});

@@ -248,21 +248,39 @@ export function migrateBuiltIns(txns, rules, profile) {
 // (a transfer from the brokerage to checking) counts down.
 export const investedOf = (rows) => rows.filter((r) => r.type === "investment").reduce((s, r) => s + (r.t.amount < 0 ? r.amount : -r.amount), 0);
 
-// Pair reimbursements (e.g. a roommate's Zelle for their share) with the expense they
-// pay back, within 21 days. A reimbursement offsets the matching category's spending;
-// paired with a specific charge it reduces that charge to your share. Returns Map id → share.
+// Pair reimbursements with the charges they pay back. A reimbursement you matched by
+// hand (pairWith) applies to that charge whatever the dates or amounts, and several can
+// pay back the same charge (friends each sending their share of one dinner); together
+// they reduce it to your share, never below zero. On top of that, a roommate's rent is
+// paired automatically with a nearby rent payment (within 21 days, 20–99% of it).
+// A payback bigger than what's left of the charge takes it to zero, and the rest counts
+// as general (it reduces the month's total).
+// Returns { share: Map id → your share, absorbed: Set of fully used reimbursement ids,
+//           leftover: Map reimbursement id → amount beyond its charge }.
 const PAIR_WINDOW_DAYS = 21;
 export function pairReimbursements(txns, typed) {
-  const share = new Map(), absorbed = new Set();
+  const share = new Map(), absorbed = new Set(), leftover = new Map();
   const day = (d) => new Date(d + "T12:00:00").getTime() / 86400000;
+  const byId = new Map(typed.map((x) => [x.t.id, x]));
   const reimbs = typed.filter((x) => x.type === "reimbursement").sort((a, b) => a.t.date.localeCompare(b.t.date));
-  const targets = typed.filter((x) => x.type === "expense" && Math.abs(x.t.amount) > 0).sort((a, b) => a.t.date.localeCompare(b.t.date));
+  const left = (e) => (share.has(e.t.id) ? share.get(e.t.id) : Math.abs(e.t.amount));
+  // Matched by hand
   for (const r of reimbs) {
+    const e = r.t.pairWith && byId.get(r.t.pairWith);
+    if (!e || e.type !== "expense" || r.t.general) continue;
+    const need = left(e), amt = Math.abs(r.t.amount);
+    share.set(e.t.id, +Math.max(0, need - amt).toFixed(2));
+    if (amt > need + 0.005) leftover.set(r.t.id, +(amt - need).toFixed(2));
+    else absorbed.add(r.t.id);
+  }
+  // Rent from a roommate, automatically
+  const rent = typed.filter((x) => x.type === "expense" && x.t.category === "Rent" && !share.has(x.t.id)).sort((a, b) => a.t.date.localeCompare(b.t.date));
+  for (const r of reimbs) {
+    if (absorbed.has(r.t.id) || leftover.has(r.t.id) || r.t.pairWith || r.t.general || r.t.offsets) continue;
     const amt = Math.abs(r.t.amount);
     let best = null, bestDiff = Infinity;
-    for (const e of targets) {
+    for (const e of rent) {
       if (share.has(e.t.id)) continue;
-      if (r.t.pairWith ? e.t.id !== r.t.pairWith : e.t.category !== "Rent") continue; // auto-pairing only for rent
       const gross = Math.abs(e.t.amount);
       if (amt >= gross || amt < gross * 0.2) continue;
       const diff = Math.abs(day(r.t.date) - day(e.t.date));
@@ -270,7 +288,25 @@ export function pairReimbursements(txns, typed) {
     }
     if (best) { share.set(best.t.id, +(Math.abs(best.t.amount) - amt).toFixed(2)); absorbed.add(r.t.id); }
   }
-  return { share, absorbed };
+  return { share, absorbed, leftover };
+}
+
+// Where each reimbursement stands: "matched" (to a charge, by hand or automatically for
+// rent), "general" (reduces the month's total), "category" (reduces one category),
+// "rent" (a roommate's rent with no rent charge nearby: reduces Rent), or "open" (still
+// to match; meanwhile it reduces the month's spending across categories).
+const RENT_WORD = /\bRENT\b/i;
+export function reimbursementStatus(txns, profile = {}) {
+  const typed = txns.map((t) => ({ t, type: txnType(t, profile) }));
+  const { absorbed, leftover } = pairReimbursements(txns, typed);
+  const reimbs = typed.filter((x) => x.type === "reimbursement");
+  const rentSenders = new Set(reimbs.filter((x) => RENT_WORD.test(x.t.description)).map((x) => normalizeMerchant(x.t.description)));
+  const out = new Map();
+  for (const { t } of reimbs) {
+    out.set(t.id, absorbed.has(t.id) || leftover.has(t.id) ? "matched" : t.general ? "general" : SPEND_CATEGORIES.includes(t.offsets) ? "category"
+      : RENT_WORD.test(t.description) || rentSenders.has(normalizeMerchant(t.description)) ? "rent" : "open");
+  }
+  return out;
 }
 
 // Display month for a transaction (respects "show in another month")
@@ -281,7 +317,7 @@ export const monthOf = (t) => t.month || t.date.slice(0, 7);
 // Splits become one row per part. Absorbed reimbursements disappear.
 export function analyze(txns, profile, merchantNames = {}) {
   const typed = txns.map((t) => ({ t, type: txnType(t, profile) }));
-  const { share, absorbed } = pairReimbursements(txns, typed);
+  const { share, absorbed, leftover } = pairReimbursements(txns, typed);
   const fromPlaid = plaidMerchants(txns);
   const rows = [];
   for (const { t, type } of typed) {
@@ -292,6 +328,8 @@ export function analyze(txns, profile, merchantNames = {}) {
     const name = merchantNames[merchant] || merchantNames[normDesc(t.description).slice(0, 60)] || plaid?.name || prettyMerchant(merchant);
     const base = { t, type, month: monthOf(t), merchant, name, logo: t.logo || plaid?.logo || null };
     const gross = Math.abs(t.amount);
+    // Matched payback bigger than its charge: what's left over counts as general
+    if (leftover.has(t.id)) { rows.push({ ...base, key: t.id, category: t.category, amount: leftover.get(t.id), general: true, leftoverOf: gross }); continue; }
     const amount = share.has(t.id) ? share.get(t.id) : gross;
     if (t.splits?.length && type === "expense") {
       const rest = +(amount - t.splits.reduce((s, x) => s + Number(x.amount || 0), 0)).toFixed(2);

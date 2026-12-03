@@ -20,7 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import YahooFinance from "yahoo-finance2";
 import { analyze, investedOf } from "../src/lib/expenses/engine.js";
-import { spendByCategory, spendOf, recurringCharges, typical, addDays, parseDay, isoDate } from "../src/lib/expenses/stats.js";
+import { spendByCategory, spendOf, generalOf, recurringCharges, typical, addDays, parseDay, isoDate } from "../src/lib/expenses/stats.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DATA = process.env.LEDGER_DATA_DIR || path.join(ROOT, "data");
@@ -59,8 +59,8 @@ function spending() {
   const weeks = Array.from({ length: WEEKS }, (_, i) => {
     const end = addDays(END, -7 * (WEEKS - 1 - i)), start = addDays(end, -6);
     const rs = rows.filter((r) => r.t.date >= start && r.t.date <= end);
-    const by = spendByCategory(rs);
-    return { start, end, rows: rs, byCategory: by, total: Object.values(by).reduce((a, b) => a + b, 0) };
+    const by = spendByCategory(rs), general = generalOf(rs);
+    return { start, end, rows: rs, byCategory: by, total: Math.max(0, Object.values(by).reduce((a, b) => a + b, 0) - general) };
   });
   const week = weeks.at(-1), prev = weeks.at(-2), prior8 = weeks.slice(-9, -1);
   const avg8 = prior8.reduce((s, w) => s + w.total, 0) / prior8.length;

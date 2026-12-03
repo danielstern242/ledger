@@ -205,6 +205,13 @@ export function Spending({ x, period: P, setPeriod, inspect }) {
                 </Peek>
               );
             })}
+            {s.general > 0 && (
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.1fr) minmax(0,1fr) 84px 58px", gap: 10, alignItems: "center", padding: "8px 6px", fontSize: 13.5, borderTop: "1px solid var(--rule)", marginTop: 4 }}
+                title="Reimbursements marked general: they reduce this period's total, not a category">
+                <span style={{ color: "var(--text-2)" }}>General reimbursements</span><span />
+                <span className="up" style={{ textAlign: "right" }}><Money value={-s.general} signed /></span><span />
+              </div>
+            )}
           </div>
         </section>
 
