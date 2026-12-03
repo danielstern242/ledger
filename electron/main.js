@@ -8,6 +8,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
+import { checkForUpdate, cleanUpAfterUpdate } from "./updater.js";
 
 app.setName("Ledger");
 // Testing: LEDGER_USER_DIR points the app at a throwaway folder instead of Application Support
@@ -130,29 +131,13 @@ async function importFolder() {
   app.relaunch(); app.exit(0);
 }
 
-// ─── Updates: tell you when a newer version is on GitHub ──────────────────────
-async function checkForUpdate() {
-  if (!REPO) return;
-  try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } });
-    if (!r.ok) return;
-    const rel = await r.json();
-    const latest = String(rel.tag_name || "").replace(/^v/, "");
-    const newer = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
-    if (!latest || !newer(latest, app.getVersion())) return;
-    const { response } = await dialog.showMessageBox(win, {
-      message: `Ledger ${latest} is available`, detail: `You have ${app.getVersion()}. Download the new version, then drag it into Applications to replace this one. Your data stays where it is.`,
-      buttons: ["Download", "Later"], defaultId: 0, cancelId: 1,
-    });
-    if (response === 0) shell.openExternal(rel.html_url);
-  } catch { /* offline */ }
-}
-
 function buildMenu() {
   const repoUrl = REPO ? `https://github.com/${REPO}` : null;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { role: "appMenu", submenu: [
-      { role: "about" }, { type: "separator" },
+      { role: "about" },
+      { label: "Check for Updates…", click: () => checkForUpdate({ repo: REPO, win, quiet: false }) },
+      { type: "separator" },
       { label: "Settings…", accelerator: "Cmd+,", click: () => send("ledger:open-settings") },
       { label: "Run setup again…", click: () => send("ledger:open-setup") },
       { type: "separator" }, { role: "services" }, { type: "separator" },
@@ -193,5 +178,6 @@ app.whenReady().then(async () => {
   await readRepo();
   buildMenu();
   await createWindow();
-  setTimeout(checkForUpdate, 8000);
+  cleanUpAfterUpdate();
+  setTimeout(() => checkForUpdate({ repo: REPO, win }), 8000);
 });

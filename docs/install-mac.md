@@ -34,7 +34,11 @@ Everything stays on your Mac, in `~/Library/Application Support/Ledger/data`. **
 
 ## Updating
 
-When a new version is out, Ledger tells you when you open it. Download the new `.dmg` and drag Ledger into Applications again, replacing the old one. Your data isn't touched.
+When a new version is out, Ledger tells you when you open it (or choose **Ledger → Check for Updates…**). Click **Update now**: Ledger downloads the new version, swaps it in and restarts, usually within a minute. You don't need to approve it in Privacy & Security again. Your data isn't touched.
+
+If Ledger can't update itself (for example on a Mac account without admin rights, which can't change apps in Applications), it offers the download page instead: download the new `.dmg` and drag Ledger into Applications, replacing the old one.
+
+Versions before 0.7 can't update themselves yet: update to 0.7 once by downloading it, and Ledger takes care of updates after that.
 
 ## Removing Ledger
 

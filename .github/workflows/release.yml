@@ -28,7 +28,7 @@ jobs:
 
       - run: npm ci
 
-      - name: Build Ledger.dmg (universal, ad-hoc signed)
+      - name: Build Ledger.dmg and .zip (universal, ad-hoc signed)
         run: npm run app:build
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
@@ -37,6 +37,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release/*.dmg \
+          gh release create "$GITHUB_REF_NAME" release/*.dmg release/*.zip \
             --title "Ledger ${GITHUB_REF_NAME#v}" \
             --notes "Download **Ledger-${GITHUB_REF_NAME#v}-universal.dmg** below. First time? See [how to install and open Ledger](https://github.com/${{ github.repository }}/blob/main/docs/install-mac.md)."

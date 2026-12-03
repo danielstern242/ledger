@@ -1,4 +1,5 @@
-# Mac app: npm run app:build → release/Ledger-<version>-universal.dmg
+# Mac app: npm run app:build → release/Ledger-<version>-universal.dmg (to install)
+# and release/Ledger-<version>-universal.zip (what the in-app updater downloads)
 appId: app.ledger.dashboard
 productName: Ledger
 copyright: Ledger contributors
@@ -18,12 +19,15 @@ mac:
   target:
     - target: dmg
       arch: universal
+    - target: zip
+      arch: universal
   # No Apple Developer ID yet: ad-hoc signature, so macOS offers "Open Anyway"
   # (see docs/install-mac.md). Set CSC_LINK / CSC_KEY_PASSWORD to sign properly later.
   identity: "-"
   hardenedRuntime: false
   extendInfo:
     LSApplicationCategoryType: public.app-category.finance
+  artifactName: Ledger-${version}-${arch}.${ext}
 dmg:
   title: Ledger ${version}
   artifactName: Ledger-${version}-${arch}.${ext}

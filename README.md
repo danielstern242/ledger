@@ -82,20 +82,20 @@ When run from the project, data lives in `./data` (git-ignored; see `data/holdin
 | Command | What it does |
 | --- | --- |
 | `npm run app` | Builds the UI and opens it in the desktop app (data in `~/Library/Application Support/Ledger`; set `LEDGER_USER_DIR` to use a throwaway folder) |
-| `npm run app:build` | Builds `release/Ledger-<version>-universal.dmg` |
+| `npm run app:build` | Builds `release/Ledger-<version>-universal.dmg` (to install) and `.zip` (what the in-app updater downloads) |
 
 The app (`electron/main.js`) starts the same server inside the app on 127.0.0.1, protected by a random per-launch token the window holds as a cookie. Keys can be encrypted with the macOS keychain (`LEDGER_KEYCHAIN=1`); that's off by default because unsigned builds would trigger a Keychain prompt after every update. **File → Import Data Folder…** copies a `data` folder from a project checkout into the app.
 
 ### Releasing
 
-Bump the version and push the tag; GitHub Actions builds the `.dmg` and attaches it to a release:
+Bump the version and push the tag; GitHub Actions builds the `.dmg` and `.zip` and attaches them to a release:
 
 ```bash
 npm version 0.2.0
 git push --follow-tags
 ```
 
-The app checks GitHub for newer releases when it opens and offers a download link. Signing with an Apple Developer ID (so macOS doesn't ask to confirm) only needs `CSC_LINK` and `CSC_KEY_PASSWORD` secrets and the `identity` line removed from `electron-builder.yml`.
+The app checks GitHub for newer releases when it opens (and from **Ledger → Check for Updates…**). **Update now** downloads the release's `.zip`, checks it (same app, the right version, a valid signature), swaps it in for the running copy and restarts (`electron/updater.js`). Because the app downloads the file itself, macOS doesn't ask to approve it again. A release therefore needs both the `.dmg` and the `.zip`. Set `LEDGER_UPDATE_FEED` to a JSON file shaped like GitHub's latest-release response to test updates locally. Signing with an Apple Developer ID (so macOS doesn't ask to confirm) only needs `CSC_LINK` and `CSC_KEY_PASSWORD` secrets and the `identity` line removed from `electron-builder.yml`.
 
 ### Code map
 
