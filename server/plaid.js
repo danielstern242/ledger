@@ -67,7 +67,7 @@ export function registerPlaid(app, DATA_DIR) {
 
   // ── Sync one item ──
   // Bump to re-read history once (the app fills in fields older syncs didn't keep)
-  const HINTS_VERSION = 1;
+  const HINTS_VERSION = 2; // 2: copy hints onto matching statement-imported rows
   async function syncTransactions(item) {
     if ((item.hintsVersion || 0) < HINTS_VERSION) { item.cursor = null; item.hintsVersion = HINTS_VERSION; }
     const accounts = Object.fromEntries(item.accounts.map((a) => [a.id, a]));

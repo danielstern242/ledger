@@ -11,7 +11,8 @@
     "build": "vite build",
     "lint": "eslint .",
     "app": "vite build && electron .",
-    "app:build": "vite build && electron-builder --mac --universal"
+    "app:build": "vite build && electron-builder --mac --universal",
+    "test": "node --test"
   },
   "dependencies": {
     "express": "^5.2.1",

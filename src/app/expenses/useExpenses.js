@@ -21,7 +21,8 @@ export function useExpenses() {
   const queues = useRef({});
   const saved = useRef(new Set());
   const stateRef = useRef(DEFAULTS);
-  stateRef.current = state;
+  // Latest state for callbacks; save() also moves it forward between renders
+  stateRef.current = state; // eslint-disable-line react-hooks/refs
 
   useEffect(() => {
     let cancelled = false;
@@ -87,6 +88,16 @@ export function useExpenses() {
     return { merchant, category, count, replaces: existing?.cat || null };
   }, [updateTxn]);
 
+  // Set many categories by hand in one save: { id: category }
+  const setCategories = useCallback((byId) => {
+    const next = stateRef.current.transactions.map((t) => {
+      if (!byId[t.id]) return t;
+      const { needsReview, ...rest } = t; // eslint-disable-line no-unused-vars
+      return { ...rest, category: byId[t.id], locked: true };
+    });
+    return save("transactions", next);
+  }, [save]);
+
   const saveRules = useCallback((nextRules) => {
     save("rules", nextRules);
     save("transactions", recategorize(stateRef.current.transactions, nextRules, stateRef.current.profile));
@@ -97,7 +108,7 @@ export function useExpenses() {
   const makeRule = useCallback((merchant, category) => {
     const nextRules = [{ p: merchant, cat: category, exact: true }, ...stateRef.current.rules.filter((r) => !(r.exact && r.p === merchant))];
     const released = stateRef.current.transactions.map((t) =>
-      t.locked && t.category === category && normalizeMerchant(t.description) === merchant ? (({ locked, ...rest }) => rest)(t) : t);
+      t.locked && t.category === category && normalizeMerchant(t.description) === merchant ? (({ locked, ...rest }) => rest)(t) : t); // eslint-disable-line no-unused-vars
     save("rules", nextRules);
     save("transactions", recategorize(released, nextRules, stateRef.current.profile));
   }, [save]);
@@ -200,6 +211,7 @@ export function useExpenses() {
 
   useEffect(() => {
     if (!loaded) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the state is set when the fetch resolves
     pullSync().then((r) => { if (r.added || r.changed) setSyncResult(r); }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded]);
@@ -231,6 +243,6 @@ export function useExpenses() {
   return {
     loaded, error, setError, inboxResult, setInboxResult, syncResult, setSyncResult, holdingsSync, setHoldingsSync, pullSync, syncNow, refreshBalances,
     transactions, rules, merchants, profile, accounts, rows, months, lastDate,
-    updateTxn, setCategory, makeRule, saveRules, setMerchantName, updateProfile, updateAccounts, importStatement,
+    updateTxn, setCategory, setCategories, makeRule, saveRules, setMerchantName, updateProfile, updateAccounts, importStatement,
   };
 }

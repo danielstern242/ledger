@@ -24,6 +24,8 @@ export function MerchantLogo({ src, size = 18 }) {
 }
 // Plaid's category as a suggestion, when it maps to one of yours
 const plaidSuggestion = (t) => { const c = plaidCategory(t.pfc); return c && CATEGORIES.includes(c) && c !== "Other" ? c : null; };
+// Plaid's guesses it wasn't sure enough of to apply on its own
+const PLAID_UNSURE = new Set(["MEDIUM", "LOW"]);
 
 export function Transactions({ x, month, onToast }) {
   const hidden = usePrivacy();
@@ -201,6 +203,20 @@ function ReviewQueue({ x, review, onChange, onToast }) {
     } catch (e) { onToast?.(`Couldn't get suggestions: ${e.message}`, "err"); }
     setBusy(false);
   };
+  // "Accept Plaid's suggestions": every queued row with a medium/low-confidence Plaid category
+  const [confirmPlaid, setConfirmPlaid] = useState(false);
+  const plaidPicks = useMemo(() => {
+    const byId = {};
+    for (const r of review) { const c = PLAID_UNSURE.has(r.t.pfcConf) && plaidSuggestion(r.t); if (c) byId[r.t.id] = c; }
+    const counts = {};
+    for (const c of Object.values(byId)) counts[c] = (counts[c] || 0) + 1;
+    return { byId, n: Object.keys(byId).length, counts: Object.entries(counts).sort((a, b) => b[1] - a[1]) };
+  }, [review]);
+  const acceptPlaid = () => {
+    x.setCategories(plaidPicks.byId);
+    onToast?.(`Categorized ${plaidPicks.n} transactions with Plaid's suggestions`);
+    setConfirmPlaid(false);
+  };
   const acceptAll = () => {
     Object.entries(suggest).forEach(([id, c]) => x.setCategory(id, c));
     onToast?.(`Categorized ${Object.keys(suggest).length} transactions`);
@@ -210,8 +226,29 @@ function ReviewQueue({ x, review, onChange, onToast }) {
     <section className="panel" style={{ padding: 18, borderColor: "var(--accent-bd)" }}>
       <SectionHead title={`Needs a category (${review.length})`} sub="These didn't match any rule. Pick a category; you'll be offered a rule for the merchant.">
         {ai.enabled && <button className="btn" onClick={runAI} disabled={busy}><Sparkles size={14} /> {busy ? "Thinking" : "Suggest categories"}</button>}
+        {plaidPicks.n > 0 && <button className="btn" onClick={() => setConfirmPlaid(true)} disabled={confirmPlaid}>Accept Plaid's suggestions ({plaidPicks.n})</button>}
         {Object.keys(suggest).length > 0 && <button className="btn btn-primary" onClick={acceptAll}><Check size={14} /> Accept {Object.keys(suggest).length} suggestions</button>}
       </SectionHead>
+      {confirmPlaid && plaidPicks.n > 0 && (
+        <div role="alertdialog" aria-label="Accept Plaid's suggestions" style={{ margin: "4px 0 12px", padding: 12, borderRadius: 8,
+          border: "1px solid var(--rule-strong)", background: "var(--panel-raised)", display: "grid", gap: 10 }}>
+          <div style={{ fontSize: 13.5 }}>
+            Categorize {plaidPicks.n} transaction{plaidPicks.n === 1 ? "" : "s"} the way Plaid guessed?
+            <span style={{ color: "var(--text-3)" }}> Plaid was less than sure about these. You can change any of them later.</span>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px", fontSize: 13 }}>
+            {plaidPicks.counts.map(([c, n]) => (
+              <span key={c} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <span aria-hidden style={{ width: 8, height: 8, borderRadius: 2, background: categoryColor(c) }} />{c} <span className="fig" style={{ color: "var(--text-3)" }}>{n}</span>
+              </span>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn btn-primary" onClick={acceptPlaid}><Check size={14} /> Categorize {plaidPicks.n}</button>
+            <button className="btn btn-ghost" onClick={() => setConfirmPlaid(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
       <div style={{ display: "grid", gap: 2, maxHeight: 320, overflowY: "auto" }}>
         {review.slice(0, 50).map((r) => (
           <div key={r.t.id} style={{ display: "grid", gridTemplateColumns: "70px minmax(0,1fr) 90px auto auto", gap: 12, alignItems: "center", padding: "6px 4px", borderTop: "1px solid var(--rule)" }}>
