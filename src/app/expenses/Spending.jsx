@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bar, BarChart, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ChevronLeft, ChevronRight, EyeOff, SlidersHorizontal, X as XIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, EyeOff, LayoutGrid, List as ListIcon, SlidersHorizontal, X as XIcon } from "lucide-react";
 import { categoryColor, SPEND_CATEGORIES } from "../../lib/expenses/engine.js";
 import { addDays, dayIndex, makePeriod, parseDay, periodSeries, rowsInPeriod, shiftPeriod, spendOf, summarize } from "../../lib/expenses/stats.js";
 import { Money, Pct, Seg, SectionHead, money, pct, usePrivacy } from "../ui.jsx";
 import { AskBox } from "./AskBox.jsx";
+import { CategoryTiles } from "./CategoryTiles.jsx";
+import { CategoryBars } from "./CategoryBars.jsx";
 
 const MODES = [{ id: "week", label: "Week" }, { id: "month", label: "Month" }];
 const TREND_COUNT = 12;
@@ -51,6 +53,9 @@ export function Spending({ x, period: P, setPeriod, inspect }) {
 
   // ── Daily: this period vs the previous one, aligned by day ──
   const [dailyMode, setDailyMode] = useState("daily");
+  // By category: ranked bars (default) or tiles sized by spend, remembered
+  const [catView, setCatView] = useState(() => localStorage.getItem("ledger-cat-view") || "bars");
+  useEffect(() => { localStorage.setItem("ledger-cat-view", catView); }, [catView]);
   const daily = useMemo(() => {
     const cur = Array.from({ length: P.days }, (_, i) => ({ i, date: addDays(P.start, i), value: 0, rows: [] }));
     rows.forEach((r) => { const v = spendOf(r); if (!v) return; const d = cur[Math.min(P.days - 1, Math.max(0, dayIndex(r, P)))]; d.value += v; d.rows.push(r); });
@@ -64,11 +69,10 @@ export function Spending({ x, period: P, setPeriod, inspect }) {
 
   // ── Lists ──
   const cats = Object.entries(s.byCategory).sort((a, b) => b[1] - a[1]);
-  const catMax = cats[0]?.[1] || 1;
   const merchants = useMemo(() => {
     const m = new Map();
     rows.forEach((r) => { const v = spendOf(r); if (!v) return; const e = m.get(r.merchant) || { merchant: r.merchant, name: r.name, amount: 0, count: 0, category: r.category }; e.amount += v; e.count++; m.set(r.merchant, e); });
-    return [...m.values()].sort((a, b) => b.amount - a.amount).slice(0, 8);
+    return [...m.values()].sort((a, b) => b.amount - a.amount).slice(0, 6);
   }, [rows]);
   const largest = useMemo(() => [...rows].filter((r) => r.type === "expense").sort((a, b) => b.amount - a.amount).slice(0, 6), [rows]);
   const activeDays = new Set(rows.filter((r) => r.type === "expense").map((r) => r.t.date)).size;
@@ -123,7 +127,85 @@ export function Spending({ x, period: P, setPeriod, inspect }) {
           sub={activeDays ? <>About <Money value={s.spend / activeDays} digits={0} /> on those days</> : null} />
       </dl>
 
-      {/* Trend */}
+      {/* By category: the main section, with the month's rhythm and top merchants beside it */}
+      <div className="v2-main-split">
+        <section className="panel" style={{ padding: "18px 18px 16px", display: "flex", flexDirection: "column" }}>
+          <SectionHead title="Where it went" sub={`By category. Hover for the top merchants, click to see the charges. Change is vs ${prevP.label}.`}>
+            <Seg label="Category view" options={[{ id: "bars", label: <><ListIcon size={13} style={{ verticalAlign: "-2px" }} /> Bars</> }, { id: "tiles", label: <><LayoutGrid size={13} style={{ verticalAlign: "-2px" }} /> Tiles</> }]}
+              value={catView} onChange={setCatView} />
+          </SectionHead>
+          {catView === "tiles" ? (
+            <CategoryTiles byCategory={s.byCategory} prevByCategory={ps.byCategory} hidden={hidden} prevLabel={prevP.label}
+              merchantsFor={(c) => merchantsIn(rows, c)}
+              onOpen={(c) => inspect({ kind: "category", category: c, title: c, period: P })}
+              onOpenRest={(list) => inspect({ kind: "list", title: `Smaller categories, ${P.label}`, rows: (a) => rowsInPeriod(a, P).filter((r) => list.includes(r.category) && spendOf(r)) })} />
+          ) : (
+            <CategoryBars byCategory={s.byCategory} prevByCategory={ps.byCategory} hidden={hidden} prevLabel={prevP.label}
+              merchantsFor={(c) => merchantsIn(rows, c)}
+              onOpen={(c) => inspect({ kind: "category", category: c, title: c, period: P })} />
+          )}
+          {s.general > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13.5, marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--rule)" }}
+              title="Reimbursements marked general: they reduce this period's total, not a category">
+              <span style={{ color: "var(--text-2)" }}>General reimbursements</span>
+              <span className="up"><Money value={-s.general} signed /></span>
+            </div>
+          )}
+        </section>
+        <div style={{ display: "grid", gap: 20, alignContent: "start" }}>
+          {/* Daily */}
+          <section className="panel" style={{ padding: "16px 16px 8px" }}>
+            <SectionHead title={P.mode === "week" ? "Day by day" : "Through the month"} sub="Hover a day for its charges">
+              <Seg label="Daily view" options={[{ id: "daily", label: "Each day" }, { id: "cum", label: "Running total" }]} value={dailyMode} onChange={setDailyMode} />
+            </SectionHead>
+            <div style={{ height: 170 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={daily} margin={{ top: 4, right: 0, bottom: 0, left: 0 }} barGap={-14} barCategoryGap={P.mode === "week" ? "28%" : "14%"}
+                  onClick={(e) => { const d = pick(e, daily); if (d && !d.future) inspect({ kind: "day", date: d.date, title: fmtDay(d.date), exclude: excluded }); }} style={{ cursor: "pointer" }}>
+                  <XAxis dataKey="label" tick={{ fill: "var(--text-4)", fontSize: 11.5 }} axisLine={{ stroke: "var(--rule)" }} tickLine={false} interval={P.mode === "week" ? 0 : "preserveStartEnd"} minTickGap={6} />
+                  <YAxis orientation="right" width={50} tick={{ fill: "var(--text-4)", fontSize: 11.5 }} axisLine={false} tickLine={false} tickFormatter={axisMoney(hidden)} />
+                  <Tooltip cursor={{ fill: "var(--panel-raised)" }} content={<DayTip hidden={hidden} mode={dailyMode} noun={P.noun} />} />
+                  {dailyMode === "daily" ? (
+                    <>
+                      <Bar dataKey="prev" fill="var(--text-4)" fillOpacity={0.25} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+                      <Bar dataKey="value" radius={[3, 3, 0, 0]} isAnimationActive={false} maxBarSize={P.mode === "week" ? 44 : 18}>
+                        {daily.map((d) => <Cell key={d.i} fill="var(--accent)" />)}
+                      </Bar>
+                    </>
+                  ) : (
+                    <>
+                      <Line dataKey="prevCum" stroke="var(--text-3)" strokeDasharray="5 4" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                      <Line dataKey="cum" stroke="var(--accent)" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} activeDot={{ r: 4, fill: "var(--accent)", stroke: "var(--panel)", strokeWidth: 2 }} />
+                    </>
+                  )}
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+            <div style={{ display: "flex", gap: 18, fontSize: 12, color: "var(--text-3)", marginTop: 6 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}><span style={{ width: 10, height: 10, borderRadius: 2, background: "var(--accent)" }} />{P.label}</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}><span style={{ width: 10, height: 10, borderRadius: 2, background: "var(--text-4)", opacity: 0.5 }} />{prevP.label}</span>
+            </div>
+          </section>
+
+          <section className="panel" style={{ padding: 18 }}>
+            <SectionHead title="Top merchants" sub="Click for the merchant's full history" />
+            <div style={{ display: "grid", gap: 2 }}>
+              {merchants.map((m) => (
+                <button key={m.merchant} className="v2-rowbtn" onClick={() => inspect({ kind: "merchant", merchant: m.merchant, title: m.name, category: m.category })}
+                  style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, alignItems: "center", padding: "7px 6px", border: 0, background: "transparent", color: "inherit", cursor: "pointer", borderRadius: 6, textAlign: "left", fontSize: 13.5 }}>
+                  <span style={{ overflow: "hidden" }}>
+                    <span style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{m.name}</span>
+                    <span style={{ fontSize: 12, color: "var(--text-4)" }}>{m.category}{m.count > 1 ? `, ${m.count} charges` : ""}</span>
+                  </span>
+                  <Money value={m.amount} />
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div className="v2-main-split">
       <section className="panel" style={{ padding: "18px 18px 10px" }}>
         <SectionHead title={`Spending by ${P.noun}`} sub={`Last ${trend.data.length} ${P.noun}s. Hover for the breakdown, click a bar to open that ${P.noun}.`} />
         <div style={{ height: 230 }}>
@@ -151,86 +233,6 @@ export function Spending({ x, period: P, setPeriod, inspect }) {
         </div>
       </section>
 
-      {/* Daily */}
-      <section className="panel" style={{ padding: "18px 18px 10px" }}>
-        <SectionHead title={P.mode === "week" ? "Day by day" : "Through the month"} sub={`Hover a day to see its charges, click to open them. Faint bars are the previous ${P.noun}.`}>
-          <Seg label="Daily view" options={[{ id: "daily", label: "Each day" }, { id: "cum", label: "Running total" }]} value={dailyMode} onChange={setDailyMode} />
-        </SectionHead>
-        <div style={{ height: 230 }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={daily} margin={{ top: 4, right: 0, bottom: 0, left: 0 }} barGap={-14} barCategoryGap={P.mode === "week" ? "28%" : "14%"}
-              onClick={(e) => { const d = pick(e, daily); if (d && !d.future) inspect({ kind: "day", date: d.date, title: fmtDay(d.date), exclude: excluded }); }} style={{ cursor: "pointer" }}>
-              <XAxis dataKey="label" tick={{ fill: "var(--text-4)", fontSize: 11.5 }} axisLine={{ stroke: "var(--rule)" }} tickLine={false} interval={P.mode === "week" ? 0 : "preserveStartEnd"} minTickGap={6} />
-              <YAxis orientation="right" width={50} tick={{ fill: "var(--text-4)", fontSize: 11.5 }} axisLine={false} tickLine={false} tickFormatter={axisMoney(hidden)} />
-              <Tooltip cursor={{ fill: "var(--panel-raised)" }} content={<DayTip hidden={hidden} mode={dailyMode} noun={P.noun} />} />
-              {dailyMode === "daily" ? (
-                <>
-                  <Bar dataKey="prev" fill="var(--text-4)" fillOpacity={0.25} radius={[3, 3, 0, 0]} isAnimationActive={false} />
-                  <Bar dataKey="value" radius={[3, 3, 0, 0]} isAnimationActive={false} maxBarSize={P.mode === "week" ? 44 : 18}>
-                    {daily.map((d) => <Cell key={d.i} fill="var(--accent)" />)}
-                  </Bar>
-                </>
-              ) : (
-                <>
-                  <Line dataKey="prevCum" stroke="var(--text-3)" strokeDasharray="5 4" strokeWidth={1.5} dot={false} isAnimationActive={false} />
-                  <Line dataKey="cum" stroke="var(--accent)" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} activeDot={{ r: 4, fill: "var(--accent)", stroke: "var(--panel)", strokeWidth: 2 }} />
-                </>
-              )}
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
-        <div style={{ display: "flex", gap: 18, fontSize: 12, color: "var(--text-3)", marginTop: 6 }}>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}><span style={{ width: 10, height: 10, borderRadius: 2, background: "var(--accent)" }} />{P.label}</span>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}><span style={{ width: 10, height: 10, borderRadius: 2, background: "var(--text-4)", opacity: 0.5 }} />{prevP.label}</span>
-        </div>
-      </section>
-
-      <div className="v2-duo" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 20 }}>
-        <section className="panel" style={{ padding: 18 }}>
-          <SectionHead title="By category" sub={`Hover for the top merchants, click to dig in. Change is vs ${prevP.label}.`} />
-          {!cats.length && <div style={{ color: "var(--text-3)", fontSize: 13 }}>No spending this {P.noun}.</div>}
-          <div style={{ display: "grid", gap: 2 }}>
-            {cats.map(([c, v]) => {
-              const before = ps.byCategory[c] || 0;
-              const top = merchantsIn(rows, c);
-              return (
-                <Peek key={c} card={<PeekList title={c} items={top} hidden={hidden} />}>
-                  <button className="v2-rowbtn" onClick={() => inspect({ kind: "category", category: c, title: c, period: P })}
-                    style={{ display: "grid", gridTemplateColumns: "minmax(0,1.1fr) minmax(0,1fr) 84px 58px", gap: 10, alignItems: "center", width: "100%", padding: "8px 6px", border: 0, background: "transparent", color: "inherit", cursor: "pointer", borderRadius: 6, textAlign: "left", fontSize: 13.5 }}>
-                    <span style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ width: 9, height: 9, borderRadius: 2, background: categoryColor(c) }} />{c}</span>
-                    <span style={{ height: 6, background: "var(--panel-raised)", borderRadius: 3 }}><span style={{ display: "block", width: `${(v / catMax) * 100}%`, height: "100%", background: categoryColor(c), borderRadius: 3 }} /></span>
-                    <span style={{ textAlign: "right" }}><Money value={v} /></span>
-                    <span style={{ textAlign: "right", fontSize: 12 }}>{before > 0 ? <Pct value={((v - before) / before) * 100} digits={0} invert /> : <span className="faint">new</span>}</span>
-                  </button>
-                </Peek>
-              );
-            })}
-            {s.general > 0 && (
-              <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.1fr) minmax(0,1fr) 84px 58px", gap: 10, alignItems: "center", padding: "8px 6px", fontSize: 13.5, borderTop: "1px solid var(--rule)", marginTop: 4 }}
-                title="Reimbursements marked general: they reduce this period's total, not a category">
-                <span style={{ color: "var(--text-2)" }}>General reimbursements</span><span />
-                <span className="up" style={{ textAlign: "right" }}><Money value={-s.general} signed /></span><span />
-              </div>
-            )}
-          </div>
-        </section>
-
-        <div style={{ display: "grid", gap: 20, alignContent: "start" }}>
-          <section className="panel" style={{ padding: 18 }}>
-            <SectionHead title="Top merchants" sub="Click for the merchant's full history" />
-            <div style={{ display: "grid", gap: 2 }}>
-              {merchants.map((m) => (
-                <button key={m.merchant} className="v2-rowbtn" onClick={() => inspect({ kind: "merchant", merchant: m.merchant, title: m.name, category: m.category })}
-                  style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 10, alignItems: "center", padding: "7px 6px", border: 0, background: "transparent", color: "inherit", cursor: "pointer", borderRadius: 6, textAlign: "left", fontSize: 13.5 }}>
-                  <span style={{ overflow: "hidden" }}>
-                    <span style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{m.name}</span>
-                    <span style={{ fontSize: 12, color: "var(--text-4)" }}>{m.category}{m.count > 1 ? `, ${m.count} charges` : ""}</span>
-                  </span>
-                  <Money value={m.amount} />
-                </button>
-              ))}
-            </div>
-          </section>
           <section className="panel" style={{ padding: 18 }}>
             <SectionHead title="Largest charges" />
             <div style={{ display: "grid", gap: 2 }}>
@@ -244,7 +246,6 @@ export function Spending({ x, period: P, setPeriod, inspect }) {
               ))}
             </div>
           </section>
-        </div>
       </div>
 
       <AskBox x={x} period={P} />
@@ -286,33 +287,6 @@ function merchantsIn(rows, category) {
   const m = new Map();
   rows.forEach((r) => { if (r.category !== category) return; const v = spendOf(r); if (!v) return; const e = m.get(r.merchant) || { label: r.name, amount: 0, count: 0 }; e.amount += v; e.count++; m.set(r.merchant, e); });
   return [...m.values()].sort((a, b) => b.amount - a.amount).slice(0, 4);
-}
-
-// Hover preview: shows a small card under the row after a short pause
-function Peek({ card, children }) {
-  const [open, setOpen] = useState(false);
-  const t = useRef(null);
-  return (
-    <div style={{ position: "relative" }}
-      onMouseEnter={() => { t.current = setTimeout(() => setOpen(true), 280); }}
-      onMouseLeave={() => { clearTimeout(t.current); setOpen(false); }}>
-      {children}
-      {open && <div className="v2-peek" role="tooltip">{card}</div>}
-    </div>
-  );
-}
-function PeekList({ title, items, hidden }) {
-  return (
-    <div>
-      <div style={{ fontSize: 12, color: "var(--text-3)", marginBottom: 6 }}>Top in {title}</div>
-      {items.map((m) => (
-        <div key={m.label} style={{ display: "flex", justifyContent: "space-between", gap: 16, fontSize: 13, lineHeight: 1.7 }}>
-          <span>{m.label}{m.count > 1 && <span style={{ color: "var(--text-4)" }}> ×{m.count}</span>}</span>
-          <span className="fig keep-visible">{money(m.amount, { hidden })}</span>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 function TrendTip({ active, payload, cats, hidden, noun }) {

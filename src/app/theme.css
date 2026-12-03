@@ -311,3 +311,40 @@
   color: var(--text-1); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
 .v2 .v2-chip:hover { border-color: var(--accent); }
 .v2 .spin { animation: spin 0.9s linear infinite; }
+
+/* Spending by category tiles (CategoryTiles.jsx): a mosaic sized by spend */
+.v2 .v2-tile {
+  border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; color: #fff; font: inherit;
+  border-radius: 10px; box-shadow: inset 0 0 0 2px var(--panel); overflow: hidden;
+  background-image: linear-gradient(160deg, rgba(255,255,255,0.16), rgba(0,0,0,0.14)) !important;
+  background-blend-mode: soft-light;
+  transition: transform .18s ease, filter .18s ease, box-shadow .18s ease;
+}
+.v2 .v2-tile:hover, .v2 .v2-tile:focus-visible { transform: scale(1.012); filter: brightness(1.08) saturate(1.05); z-index: 2;
+  box-shadow: inset 0 0 0 2px var(--panel), 0 10px 26px var(--shadow); outline: none; }
+.v2 .v2-tile-in { display: flex; flex-direction: column; height: 100%; min-width: 0; gap: 2px; text-shadow: 0 1px 2px rgba(0,0,0,0.28); }
+.v2 .v2-tile-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.95; }
+.v2 .v2-tile-amt { font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; white-space: nowrap; }
+.v2 .v2-tile-sub { margin-top: auto; font-size: 12px; opacity: 0.9; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.v2 .v2-tile-chip { background: rgba(0,0,0,0.22); border-radius: 999px; padding: 1px 7px; font-size: 11.5px; }
+.v2.privacy .v2-tile-amt { filter: blur(7px); }
+/* Spending tab: the main section and a side column */
+.v2 .v2-main-split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 20px; align-items: stretch; }
+@media (max-width: 1080px) { .v2 .v2-main-split { grid-template-columns: minmax(0, 1fr); } }
+/* Gray tiles (categories without their own color) need a darker gray for white text in light mode */
+.v2[data-theme="light"] .v2-tile[data-muted] { background-color: #6f8199 !important; }
+.v2[data-theme="yassify"] .v2-tile[data-muted] { background-color: #c47aa3 !important; }
+/* Spending by category, ranked bars (CategoryBars.jsx) */
+.v2 .v2-catbar { display: grid; grid-template-columns: 34px minmax(0, 1fr) 74px; gap: 12px; align-items: center; width: 100%;
+  border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 9px 8px; border-radius: 10px;
+  transition: background .15s; }
+.v2 .v2-catbar:hover, .v2 .v2-catbar:focus-visible { background: var(--panel-raised); outline: none; }
+.v2 .v2-catbar-icon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; }
+.v2 .v2-catbar-main { display: grid; gap: 6px; min-width: 0; }
+.v2 .v2-catbar-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.v2 .v2-catbar-name { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v2 .v2-catbar-amt { font-size: 15px; font-weight: 500; }
+.v2 .v2-catbar-track { display: block; height: 10px; border-radius: 6px; background: var(--panel-raised); overflow: hidden; }
+.v2 .v2-catbar-track > span { display: block; height: 100%; border-radius: 6px; }
+.v2 .v2-catbar-meta { display: grid; justify-items: end; gap: 2px; font-size: 12px; color: var(--text-3); }
+.v2 .v2-catbar:hover .v2-catbar-track { background: var(--panel); }
