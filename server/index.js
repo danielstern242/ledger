@@ -795,6 +795,21 @@ app.put("/api/store/:name", express.json({ limit: "20mb" }), async (req, res) =>
   }
 });
 
+// Snapshot the expense stores before a bulk change (AI review import): data/backups/<stamp>/
+app.post("/api/store-backup", async (req, res) => {
+  try {
+    const label = String(req.body?.label || "backup").replace(/[^a-z0-9-]/gi, "").slice(0, 30) || "backup";
+    const dir = path.join(DATA_DIR, "backups", `${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}-${label}`);
+    await fs.mkdir(dir, { recursive: true });
+    const names = ["transactions", "rules", "merchants"];
+    for (const n of names) await fs.copyFile(storePath(n), path.join(dir, path.basename(STORES[n]))).catch((e) => { if (e.code !== "ENOENT") throw e; });
+    res.json({ ok: true, dir: path.relative(DATA_DIR, dir) });
+  } catch (e) {
+    console.error("backup error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ─── Statement inbox (data/inbox) ─────────────────────────────────────────────
 // Drop bank/card CSVs into data/inbox; the app imports them on load and the
 // server then moves them to data/inbox/imported.

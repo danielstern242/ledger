@@ -19,15 +19,37 @@ export function lastDataDate(rows) {
   return rows.reduce((mx, r) => (r.t.date > mx ? r.t.date : mx), "");
 }
 
-// Spending by category for a set of rows. Refunds reduce their category; reimbursements
-// that weren't paired with a specific charge reduce Rent (as in Money Quest).
+// Spending by category for a set of rows. Refunds reduce their category. Reimbursements
+// are negative spending: one paired with a specific charge already shrank that charge
+// (engine.js); the rest reduce, in order of preference, the category set on them
+// ("offsets"), Rent when it's a roommate's rent, or else the whole period's spending
+// in proportion to each category.
+const RENT_WORD = /\bRENT\b/i;
 export function spendByCategory(rows) {
   const by = {};
   for (const r of rows) {
     if (r.type === "expense") by[r.category] = (by[r.category] || 0) + r.amount;
     else if (r.type === "refund") by[r.category] = (by[r.category] || 0) - r.amount;
   }
-  for (const r of rows) if (r.type === "reimbursement") by.Rent = Math.max(0, (by.Rent || 0) - r.amount);
+  const reimb = rows.filter((r) => r.type === "reimbursement");
+  // Anyone who has sent you rent: their other payments are rent too
+  const rentSenders = new Set(reimb.filter((r) => RENT_WORD.test(r.t.description)).map((r) => r.merchant));
+  let pool = 0;
+  for (const r of reimb) {
+    const chosen = SPEND_CATEGORIES.includes(r.t.offsets) ? r.t.offsets : null;
+    const rent = !chosen && (RENT_WORD.test(r.t.description) || rentSenders.has(r.merchant));
+    const target = chosen || (rent ? "Rent" : null);
+    const used = target ? Math.min(by[target] || 0, r.amount) : 0;
+    if (used > 0) by[target] -= used;
+    // Rent paid back beyond this period's rent stays with rent; anything else spreads out
+    if (!rent) pool += r.amount - used;
+  }
+  const keys = Object.keys(by).filter((k) => SPEND_CATEGORIES.includes(k) && by[k] > 0);
+  const total = keys.reduce((s, k) => s + by[k], 0);
+  if (pool > 0 && total > 0) {
+    const f = Math.max(0, 1 - pool / total);
+    for (const k of keys) by[k] *= f;
+  }
   for (const k of Object.keys(by)) if (by[k] <= 0.004 || !SPEND_CATEGORIES.includes(k)) delete by[k];
   return by;
 }

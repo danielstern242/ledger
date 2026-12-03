@@ -68,7 +68,15 @@ export function TxnPanel({ x, r, onCategory }) {
       </Row>
 
       {t.category === "Reimbursement" && (
-        <Row label="Pays back" hint="Reduces that charge to your share. Left automatic, it pairs with a nearby rent payment.">
+        <Row label="Counts against" hint="Reimbursements are negative spending. Pick the category this pays back; left automatic, a roommate's rent reduces Rent and anything else reduces all of that month's spending evenly.">
+          <select value={t.offsets || ""} onChange={(e) => x.updateTxn(t.id, { offsets: e.target.value || undefined })} style={{ padding: "7px 8px" }}>
+            <option value="">Automatic</option>
+            {SPEND_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </Row>
+      )}
+      {t.category === "Reimbursement" && (
+        <Row label="Pays back" hint="A specific charge: reduces it to your share. Left automatic, it pairs with a nearby rent payment.">
           <select value={t.pairWith || ""} onChange={(e) => x.updateTxn(t.id, { pairWith: e.target.value || undefined })} style={{ padding: "7px 8px", maxWidth: "100%" }}>
             <option value="">Automatic</option>
             {candidates.map((c) => <option key={c.id} value={c.id}>{c.date}: {c.description.slice(0, 34)} ({money(Math.abs(c.amount))})</option>)}

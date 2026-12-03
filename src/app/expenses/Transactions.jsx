@@ -5,6 +5,7 @@ import { monthLabel } from "../../lib/expenses/stats.js";
 import { Drawer, Money, Seg, SectionHead, money, usePrivacy } from "../ui.jsx";
 import { TxnPanel } from "./TxnPanel.jsx";
 import { RulesPanel } from "./RulesPanel.jsx";
+import { AIReviewModal } from "./AIReviewModal.jsx";
 import { askAI, useAIStatus } from "./AskBox.jsx";
 
 const KINDS = [
@@ -38,6 +39,7 @@ export function Transactions({ x, month, onToast }) {
   const [openId, setOpenId] = useState(null);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [offer, setOffer] = useState(null); // pending "make it a rule?"
+  const [aiReview, setAiReview] = useState(false);
 
   // One row per transaction (split parts rolled back together)
   const byId = useMemo(() => {
@@ -69,6 +71,7 @@ export function Transactions({ x, month, onToast }) {
   return (
     <div style={{ display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)" }}>
       {review.length > 0 && <ReviewQueue x={x} review={review} onChange={changeCategory} onToast={onToast} />}
+      {aiReview && <AIReviewModal x={x} onClose={() => setAiReview(false)} onToast={onToast} />}
 
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <label style={{ display: "flex", alignItems: "center", gap: 8, background: "var(--panel)", border: "1px solid var(--rule-strong)",
@@ -86,7 +89,10 @@ export function Transactions({ x, month, onToast }) {
           {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
         <Seg label="Kind" options={KINDS} value={kind} onChange={(k) => { setKind(k); setLimit(PAGE); }} />
-        <button className="btn btn-ghost" style={{ marginLeft: "auto" }} onClick={() => setRulesOpen(true)}><ListFilter size={14} /> Rules ({x.rules.length})</button>
+        <button className="btn btn-ghost" style={{ marginLeft: "auto" }} onClick={() => setAiReview(true)} title="Export for an AI model to tag and check, then load its reply">
+          <Sparkles size={14} /> AI review
+        </button>
+        <button className="btn btn-ghost" onClick={() => setRulesOpen(true)}><ListFilter size={14} /> Rules ({x.rules.length})</button>
       </div>
 
       <div style={{ fontSize: 13, color: "var(--text-3)" }}>

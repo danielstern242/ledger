@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { analyze, normalizeMerchant, recategorize, setCategoryRanking } from "../../lib/expenses/engine.js";
 import { lastDataDate, monthsWithData, spendByCategory } from "../../lib/expenses/stats.js";
 import { mergeStatement, mergeSynced, parseStatement } from "../../lib/expenses/statements.js";
+import { applyReview } from "../../lib/expenses/aiReview.js";
 
 const DEFAULTS = {
   transactions: [], rules: [], merchants: {},
@@ -59,6 +60,14 @@ export function useExpenses() {
     return queues.current[name];
   }, []);
 
+  // One-time fix: Venmo cash-outs used to count as Income; they're reimbursements (negative spending)
+  useEffect(() => {
+    if (!loaded) return;
+    const fix = (t) => !t.locked && t.category === "Income" && /VENMO DES:CASHOUT/i.test(t.description);
+    const txns = stateRef.current.transactions;
+    if (txns.some(fix)) save("transactions", txns.map((t) => (fix(t) ? { ...t, category: "Reimbursement" } : t)));
+  }, [loaded, save]);
+
   const { transactions, rules, merchants, profile, accounts } = state;
   const rows = useMemo(() => analyze(transactions, profile, merchants), [transactions, profile, merchants]);
   const months = useMemo(() => monthsWithData(rows), [rows]);
@@ -111,6 +120,21 @@ export function useExpenses() {
       t.locked && t.category === category && normalizeMerchant(t.description) === merchant ? (({ locked, ...rest }) => rest)(t) : t); // eslint-disable-line no-unused-vars
     save("rules", nextRules);
     save("transactions", recategorize(released, nextRules, stateRef.current.profile));
+  }, [save]);
+
+  // AI review import: back up, then apply categories, notes, pairings, months, names and rules in one go
+  const applyAIReview = useCallback(async (plan) => {
+    const b = await fetch("/api/store-backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label: "ai-review" }) });
+    if (!b.ok) throw new Error("Couldn't back up your data first, so nothing was changed");
+    const s = stateRef.current;
+    const nextRules = [...plan.rules, ...s.rules.filter((r) => !(r.exact && plan.rules.some((x) => x.p === r.p)))];
+    const nextMerchants = { ...s.merchants, ...plan.merchants };
+    const nextTxns = recategorize(applyReview(s.transactions, plan), nextRules, s.profile);
+    const saves = [save("transactions", nextTxns)];
+    if (plan.rules.length) saves.push(save("rules", nextRules));
+    if (Object.keys(plan.merchants).length) saves.push(save("merchants", nextMerchants));
+    if ((await Promise.all(saves)).includes(false)) throw new Error("Couldn't save everything; your backup is in the data folder");
+    return (await b.json()).dir;
   }, [save]);
 
   const setMerchantName = useCallback((merchant, name) => {
@@ -243,6 +267,6 @@ export function useExpenses() {
   return {
     loaded, error, setError, inboxResult, setInboxResult, syncResult, setSyncResult, holdingsSync, setHoldingsSync, pullSync, syncNow, refreshBalances,
     transactions, rules, merchants, profile, accounts, rows, months, lastDate,
-    updateTxn, setCategory, setCategories, makeRule, saveRules, setMerchantName, updateProfile, updateAccounts, importStatement,
+    updateTxn, setCategory, setCategories, makeRule, saveRules, setMerchantName, updateProfile, updateAccounts, importStatement, applyAIReview,
   };
 }
