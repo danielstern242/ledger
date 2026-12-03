@@ -19,7 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import YahooFinance from "yahoo-finance2";
-import { analyze } from "../src/lib/expenses/engine.js";
+import { analyze, investedOf } from "../src/lib/expenses/engine.js";
 import { spendByCategory, spendOf, recurringCharges, typical, addDays, parseDay, isoDate } from "../src/lib/expenses/stats.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -105,7 +105,7 @@ function spending() {
 
   return {
     lastData, stale: lastData < END, weeks, week, prev, avg8, cats, charges, newMerchants, recurring, recurringThisWeek,
-    income: sum(week.rows, "income"), invested: sum(week.rows, "investment"),
+    income: sum(week.rows, "income"), invested: investedOf(week.rows),
     month: { key: month, lastMonth, dayOfMonth, daysIn, total: mTotal, typToDate, lastToDay: Object.values(lmToDay).reduce((a, b) => a + b, 0), cats: monthCats, rows: mRows, months },
   };
 }

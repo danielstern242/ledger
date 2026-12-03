@@ -31,3 +31,17 @@ test("update cleanup: drops card payments, moves to Personal Care, keeps hand-se
   const by = Object.fromEntries(m.txns.map((t) => [t.id, t.category]));
   assert.deepEqual(by, { 2: "Personal Care", 3: "Health", 4: "Shopping", 5: "Reimbursement", 6: "Groceries" });
 });
+
+test("transfers back from the brokerage are Investments, and they reduce the amount invested", async () => {
+  const { analyze, investedOf } = await import("../src/lib/expenses/engine.js");
+  assert.equal(categorize("Online Banking transfer from BRK 3662 Confirmation# XXXXX25893", [], {}), "Investments");
+  assert.equal(categorize("Online Banking transfer to BRK 3662 Confirmation# 1", [], {}), "Investments");
+  const rows = analyze([
+    { id: "a", date: "2026-11-01", description: "Online Banking transfer to BRK 3662 Confirmation# 1", amount: -3000, source: "checking", category: "Investments" },
+    { id: "b", date: "2026-11-21", description: "Online Banking transfer from BRK 3662 Confirmation# 2", amount: 1000, source: "checking", category: "Investments" },
+  ], {});
+  assert.equal(investedOf(rows), 2000);
+  const m = migrateBuiltIns([{ id: "c", description: "Online Banking transfer from BRK 3662 Confirmation# 3", amount: 400, category: "Other", needsReview: true }], [], {});
+  assert.equal(m.txns[0].category, "Investments");
+  assert.equal(m.txns[0].needsReview, undefined);
+});

@@ -1,6 +1,6 @@
 // ─── Spending calculations shared by the Expenses views ──────────────────────
 // All functions take the rows from analyze() (engine.js).
-import { SPEND_CATEGORIES } from "./engine.js";
+import { SPEND_CATEGORIES, investedOf } from "./engine.js";
 
 export const monthLabel = (m, opts = { month: "long", year: "numeric" }) =>
   new Date(m + "-15T12:00:00").toLocaleDateString("en-US", opts);
@@ -58,7 +58,7 @@ export function summarize(rows) {
   const byCategory = spendByCategory(rows);
   const spend = Object.values(byCategory).reduce((s, v) => s + v, 0);
   const income = rows.filter((r) => r.type === "income").reduce((s, r) => s + r.amount, 0);
-  const invested = rows.filter((r) => r.type === "investment").reduce((s, r) => s + r.amount, 0);
+  const invested = investedOf(rows);
   return { spend, income, invested, saved: income - spend, savingsRate: income > 0 ? ((income - spend) / income) * 100 : null, byCategory };
 }
 

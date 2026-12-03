@@ -47,7 +47,7 @@ export const RULES = [
   { cat:'Health', p:['WALGREENS','CVS ','PHARMACY','MEDICAL','DOCTOR','DENTAL','CLINIC','HOSPITAL','OPTOMETRY','VISION'] },
   { cat:'Utilities', p:['PG&E','PG&E/EZ-PAY','COMCAST','XFINITY','CABLE SVCS','AT&T','VERIZON','SPECTRUM','WATER DEPT','GARBAGE'] },
   { cat:'Insurance', p:['GEICO','ALLSTATE','STATE FARM','PROGRESSIVE','INSURANCE'] },
-  { cat:'Investments', p:['ONLINE BANKING TRANSFER TO BRK','AMERICAN FUNDS','DES:INVESTMENT','FIDELITY','VANGUARD','SCHWAB','CHARLES SCHWAB','TD AMERITRADE','AMERITRADE','ETRADE','E*TRADE','BETTERMENT','WEALTHFRONT','ACORNS','STASH ','M1 FINANCE','WEBULL','ROBINHOOD','COINBASE','KRAKEN','GEMINI ','BINANCE','BROKERAGE','INVESTMENT TRANSFER','GOLDMAN SACHS BA'] },
+  { cat:'Investments', p:['ONLINE BANKING TRANSFER TO BRK','ONLINE BANKING TRANSFER FROM BRK','AMERICAN FUNDS','DES:INVESTMENT','FIDELITY','VANGUARD','SCHWAB','CHARLES SCHWAB','TD AMERITRADE','AMERITRADE','ETRADE','E*TRADE','BETTERMENT','WEALTHFRONT','ACORNS','STASH ','M1 FINANCE','WEBULL','ROBINHOOD','COINBASE','KRAKEN','GEMINI ','BINANCE','BROKERAGE','INVESTMENT TRANSFER','GOLDMAN SACHS BA'] },
   { cat:'Cash/ATM', p:['WITHDRWL','NW40659','PAI ATM'] },
   { cat:'Peer Payments', p:['VENMO *','ZELLE PAYMENT TO','CASHAPP'] },
 ];
@@ -227,8 +227,8 @@ export function recategorize(txns, rules, profile) {
 // When Ledger's built-in rules change, bring existing transactions in line (only ones you
 // didn't set by hand and your own rules don't cover): card payments that slipped through
 // are removed, and rows move to categories the built-in rules now pick (Personal Care,
-// Reimbursement for Venmo cash-outs). Returns { txns, removed, moved }.
-const MIGRATE_TO = new Set(["Personal Care", "Reimbursement"]);
+// Reimbursement for Venmo cash-outs, Investments for transfers back from a brokerage). Returns { txns, removed, moved }.
+const MIGRATE_TO = new Set(["Personal Care", "Reimbursement", "Investments"]);
 export function migrateBuiltIns(txns, rules, profile) {
   let removed = 0, moved = 0;
   const out = [];
@@ -243,6 +243,10 @@ export function migrateBuiltIns(txns, rules, profile) {
   }
   return { txns: out, removed, moved };
 }
+
+// Net money into investments: transfers to a brokerage count up, money taken back out
+// (a transfer from the brokerage to checking) counts down.
+export const investedOf = (rows) => rows.filter((r) => r.type === "investment").reduce((s, r) => s + (r.t.amount < 0 ? r.amount : -r.amount), 0);
 
 // Pair reimbursements (e.g. a roommate's Zelle for their share) with the expense they
 // pay back, within 21 days. A reimbursement offsets the matching category's spending;
