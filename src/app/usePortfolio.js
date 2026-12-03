@@ -2,7 +2,7 @@
 // accounts, exclusions, sorting, import/export and toasts.
 import { useState, useEffect, useMemo, useRef } from "react";
 import { fetchProfiles, fetchQuotes } from "../lib/api.js";
-import { isMarketOpen } from "../lib/format.js";
+import { isMarketOpen, marketSession } from "../lib/format.js";
 import { applyHistory, applyImport } from "../lib/importCsv.js";
 import { durableHoldings, fetchHoldingsFile, loadState, saveHoldingsFile, saveState } from "../lib/storage.js";
 
@@ -28,6 +28,7 @@ export function usePortfolio() {
   // indicator flips to "open"/"closed" in real time as the market session starts and
   // ends. The 30s `tick` interval below ensures a re-render even if nothing else changes.
   const marketOpen = isMarketOpen();
+  const session = marketSession();
 
   useEffect(() => {
     localStorage.setItem("ledger-theme", theme);
@@ -213,7 +214,9 @@ export function usePortfolio() {
       if(!all.length){setRefreshing(false);return;}
       const prices=await fetchQuotes(all);
       const stamp=new Date().toISOString().slice(0,10);
-      setHoldings(p=>p.map(h=>{const q=prices[h.ticker];return q?{...h,price:q.price??h.price,dayChangePct:q.dayChangePct??h.dayChangePct,name:h.name||q.name,lastUpdated:stamp}:h;}));
+      // Extended-hours price rides alongside the close; cleared when Yahoo has none newer
+      setHoldings(p=>p.map(h=>{const q=prices[h.ticker];return q?{...h,price:q.price??h.price,dayChangePct:q.dayChangePct??h.dayChangePct,name:h.name||q.name,lastUpdated:stamp,
+        extPrice:q.extPrice??null,extChangePct:q.extChangePct??null,extSession:q.extSession??null,extTime:q.extTime??null}:h;}));
       const n=Object.keys(prices).length;
       setLastRefreshedAt(Date.now());
       if(!quiet){ setToastExiting(false); setToast({type:"ok",msg:`Prices updated (${n}/${all.length})`}); }
@@ -292,6 +295,6 @@ export function usePortfolio() {
   };
 
   return {
-    applyBrokerSync, accountFilter, accounts, activeEnriched, currentAccount, enriched, excludedIds, fileMtime, fileSync, fillProfiles, filter, filtered, gainLossData, handleDelete, handleExport, handleImport, handleRefresh, handleSave, handleToggleExclude, handleUpdatePurchaseDates, holdings, lastRefreshedAt, loaded, marketOpen, modal, refreshing, scoped, sectorData, selected, setAccountFilter, setExcludedIds, setFileSync, setFilter, setHoldings, setLastRefreshedAt, setLoaded, setModal, setRefreshing, setSelected, setSortDir, setSortKey, setTheme, setTick, setToast, setToastExiting, setView, sortDir, sortKey, syncedKey, theme, tick, toast, toastExiting, toggleSort, totals, view,
+    applyBrokerSync, session, accountFilter, accounts, activeEnriched, currentAccount, enriched, excludedIds, fileMtime, fileSync, fillProfiles, filter, filtered, gainLossData, handleDelete, handleExport, handleImport, handleRefresh, handleSave, handleToggleExclude, handleUpdatePurchaseDates, holdings, lastRefreshedAt, loaded, marketOpen, modal, refreshing, scoped, sectorData, selected, setAccountFilter, setExcludedIds, setFileSync, setFilter, setHoldings, setLastRefreshedAt, setLoaded, setModal, setRefreshing, setSelected, setSortDir, setSortKey, setTheme, setTick, setToast, setToastExiting, setView, sortDir, sortKey, syncedKey, theme, tick, toast, toastExiting, toggleSort, totals, view,
   };
 }

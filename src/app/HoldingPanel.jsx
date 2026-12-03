@@ -3,6 +3,7 @@ import { Eye, EyeOff, Pencil, Trash2 } from "lucide-react";
 import { PriceChart } from "../components/PriceChart.jsx";
 import { dayContribution } from "./Overview.jsx";
 import { Money, Pct, money, pct, usePrivacy } from "./ui.jsx";
+import { EXT_LABEL } from "../lib/format.js";
 
 // Slide-out detail for one holding: price history, the position, and actions.
 export function HoldingPanel({ h, totalValue, excluded, onEdit, onRemove, onToggleExclude }) {
@@ -33,6 +34,14 @@ export function HoldingPanel({ h, totalValue, excluded, onEdit, onRemove, onTogg
         <Pct value={h.dayChangePct} />
         <span style={{ color: "var(--text-3)", fontSize: 12.5 }}>today</span>
       </div>
+      {h.extPrice > 0 && (
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8, margin: "-2px 0 8px", fontSize: 13.5 }}>
+          <span style={{ color: "var(--text-3)" }}>{EXT_LABEL[h.extSession] || "Extended hours"}</span>
+          <span className="fig keep-visible">{money(h.extPrice)}</span>
+          <Pct value={h.extChangePct} />
+          {h.extTime && <span style={{ color: "var(--text-4)", fontSize: 12 }}>{new Date(h.extTime).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" })}</span>}
+        </div>
+      )}
 
       <div style={{ margin: "0 -6px 18px" }}>
         <PriceChart ticker={h.ticker} height={170} />

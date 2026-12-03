@@ -37,6 +37,37 @@ export const fmtAxisDate = (dateStr, range) => {
   return d.toLocaleDateString("en-US",{month:"short",year:"2-digit"});
 };
 
+// US stock sessions (Eastern time, weekdays): pre-market 4:00–9:30, regular 9:30–4:00,
+// after hours 4:00–8:00 pm, and from Dec 6, 2026 an overnight session 9:00 pm–4:00 am
+// (Sunday night through Friday morning). Holidays aren't modeled.
+export const OVERNIGHT_FROM = "2026-12-06";
+export const SESSION_LABEL = { pre: "Pre-market", open: "Market open", post: "After hours", overnight: "Overnight", closed: "Market closed" };
+export const EXT_LABEL = { pre: "Pre-market", post: "After hours", overnight: "Overnight" };
+export const EXT_SHORT = { pre: "Pre", post: "After hrs", overnight: "Night" };
+// Move since the official close for holdings with a newer extended-hours price
+export function extendedMove(holdings) {
+  const withExt = holdings.filter((h) => h.extPrice > 0 && h.price > 0);
+  if (!withExt.length) return null;
+  const change = withExt.reduce((s, h) => s + h.shares * (h.extPrice - h.price), 0);
+  const counts = {};
+  for (const h of withExt) counts[h.extSession] = (counts[h.extSession] || 0) + 1;
+  const session = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+  const latest = withExt.map((h) => h.extTime).filter(Boolean).sort().at(-1) || null;
+  return { change, session, latest, count: withExt.length };
+}
+export function marketSession(now = new Date()) {
+  const et = new Date(now.toLocaleString("en-US", { timeZone: "America/New_York" }));
+  const day = et.getDay(), mins = et.getHours() * 60 + et.getMinutes();
+  const date = et.toLocaleDateString("en-CA");
+  const overnight = date >= OVERNIGHT_FROM && ((mins >= 1260 && day >= 0 && day <= 4) || (mins < 240 && day >= 1 && day <= 5));
+  if (overnight) return "overnight";
+  if (day === 0 || day === 6) return "closed";
+  if (mins >= 240 && mins < 570) return "pre";
+  if (mins >= 570 && mins < 960) return "open";
+  if (mins >= 960 && mins < 1200) return "post";
+  return "closed";
+}
+
 export const isMarketOpen = () => {
   const now = new Date();
   const et = new Date(now.toLocaleString("en-US",{timeZone:"America/New_York"}));

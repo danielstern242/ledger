@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Eye, EyeOff, Loader2, Plus, Search } from "lucide-react";
 import { Money, Pct, Seg, money, pct, usePrivacy } from "./ui.jsx";
+import { EXT_LABEL, EXT_SHORT } from "../lib/format.js";
 
 const RANGES = [
   { id: "1D", label: "Today", words: "today" },
@@ -179,7 +180,14 @@ export function Holdings({ p, onOpenHolding, onAdd }) {
                           </div>
                         </td>
                         <td className="fig">{hidden ? "•••" : h.shares.toLocaleString("en-US", { maximumFractionDigits: 4 })}</td>
-                        <td className="fig keep-visible">{money(h.price)}</td>
+                        <td className="fig keep-visible">
+                          {money(h.price)}
+                          {h.extPrice > 0 && (
+                            <div style={{ fontSize: 11.5, color: "var(--text-3)", whiteSpace: "nowrap" }} title={`${EXT_LABEL[h.extSession] || "Extended hours"} price`}>
+                              {EXT_SHORT[h.extSession] || "Ext"} {money(h.extPrice)} <span className={h.extChangePct >= 0 ? "up" : "down"}>{pct(h.extChangePct, { digits: 1 })}</span>
+                            </div>
+                          )}
+                        </td>
                         <td><Pct value={h.dayChangePct} /></td>
                         <td><Money value={h.value} /></td>
                         <td style={{ color: "var(--text-3)" }}><Money value={h.costTotal} /></td>

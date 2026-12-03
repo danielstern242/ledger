@@ -4,6 +4,7 @@ import { HeroChart } from "./HeroChart.jsx";
 import { NetWorth } from "./NetWorth.jsx";
 import { CashFlow } from "./CashFlow.jsx";
 import { Money, Pct, Seg, SectionHead, money, pct, usePrivacy } from "./ui.jsx";
+import { EXT_LABEL, extendedMove } from "../lib/format.js";
 
 // Dollar change today for one holding. Value already includes today's move, so
 // back out the prior close rather than multiplying today's value by the %.
@@ -51,6 +52,8 @@ export function Overview({ p, ex, holdingsValue, onOpenHolding, onGoHoldings, on
   const dayPct = totals.value - totals.dayChange > 0 ? (totals.dayChange / (totals.value - totals.dayChange)) * 100 : 0;
   const drivers = contribs.filter((x) => Math.sign(x.c) === Math.sign(totals.dayChange)).slice(0, 2).map((x) => x.h.ticker);
   const when = marketOpen ? "today" : "on the latest session";
+  // Pre-market / after hours / overnight: the move since the close, shown beside it
+  const ext = marketOpen ? null : extendedMove(active);
 
   const [dollars, cents] = money(totals.value, { hidden }).split(".");
 
@@ -78,6 +81,15 @@ export function Overview({ p, ex, holdingsValue, onOpenHolding, onGoHoldings, on
               </>
             )}
           </p>
+          {ext && Math.abs(ext.change) >= 0.5 && (
+            <p style={{ fontSize: 14, color: "var(--text-3)", margin: "6px 0 0" }} title={ext.latest ? `As of ${new Date(ext.latest).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" })}` : undefined}>
+              {EXT_LABEL[ext.session]}{" "}
+              <span className={`fig ${ext.change > 0 ? "up" : "down"}`} style={{ fontWeight: 500 }}>
+                {money(ext.change, { hidden, signed: true })} ({pct(totals.value > 0 ? (ext.change / totals.value) * 100 : 0)})
+              </span>
+              {" "}since the close
+            </p>
+          )}
         </div>
         <dl className="v2-keyfigs" style={{ display: "grid", gridTemplateColumns: "repeat(2, auto)", columnGap: 32, rowGap: 12, margin: 0, fontSize: 13 }}>
           <KeyFig label="Unrealized gain">

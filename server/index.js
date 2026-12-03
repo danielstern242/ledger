@@ -46,6 +46,26 @@ async function cached(key, ttlMs, fetcher) {
 }
 
 // ─── Existing endpoints ───────────────────────────────────────────────────────
+// Price outside regular hours (pre-market, after hours, and the overnight session that
+// starts Dec 6, 2026), when it's newer than the official close. The close stays the main
+// price everywhere; this is shown alongside it. Change is measured from the close.
+const etHour = (d) => +new Date(d).toLocaleString("en-US", { timeZone: "America/New_York", hour: "numeric", hour12: false }) % 24;
+function extendedQuote(q) {
+  const reg = q.regularMarketPrice, regT = q.regularMarketTime ? new Date(q.regularMarketTime).getTime() : 0;
+  if (!(reg > 0)) return {};
+  const cands = [
+    ["pre", q.preMarketPrice, q.preMarketTime],
+    ["post", q.postMarketPrice, q.postMarketTime],
+    ["overnight", q.overnightMarketPrice, q.overnightMarketTime], // in case Yahoo adds overnight fields
+  ].filter(([, p, t]) => p > 0 && t && new Date(t).getTime() > regT)
+    .sort((a, b) => new Date(b[2]) - new Date(a[2]));
+  if (!cands.length) return {};
+  let [session, price, time] = cands[0];
+  const h = etHour(time);
+  if (h >= 21 || h < 4) session = "overnight";
+  return { extPrice: price, extChangePct: (price / reg - 1) * 100, extTime: new Date(time).toISOString(), extSession: session };
+}
+
 app.get("/api/quote", async (req, res) => {
   try {
     const symbols = (req.query.symbols || "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -62,6 +82,7 @@ app.get("/api/quote", async (req, res) => {
         name: q.longName || q.shortName || null,
         currency: q.currency || "USD",
         marketState: q.marketState,
+        ...extendedQuote(q),
       };
     }
     res.json(out);

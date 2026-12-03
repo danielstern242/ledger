@@ -21,6 +21,7 @@ import { useExpenses } from "./expenses/useExpenses.js";
 import { netWorthOf } from "./NetWorth.jsx";
 import { usePortfolio } from "./usePortfolio.js";
 import { Drawer, Menu, PrivacyContext } from "./ui.jsx";
+import { SESSION_LABEL } from "../lib/format.js";
 import "./theme.css";
 import "./yassify.css";
 import { Yassify } from "./Yassify.jsx";
@@ -100,12 +101,14 @@ export default function App() {
     if (!lastRefreshedAt || Date.now() - lastRefreshedAt > STALE_MS) handleRefresh({ quiet: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded]);
+  // Refresh every minute whenever any session is trading: pre-market, regular, after hours, overnight
+  const trading = p.session !== "closed";
   useEffect(() => {
-    if (!loaded || !marketOpen) return;
+    if (!loaded || !trading) return;
     const t = setInterval(() => { if (!document.hidden) handleRefresh({ quiet: true }); }, AUTO_REFRESH_MS);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, marketOpen, holdings.length]);
+  }, [loaded, trading, holdings.length]);
 
   // ⌘K / Ctrl+K
   useEffect(() => {
@@ -238,8 +241,8 @@ export default function App() {
 
             <div style={{ display: "flex", alignItems: "center", gap: 6, justifyContent: "flex-end" }}>
               <button className="v2-status" onClick={() => handleRefresh()} title="Refresh prices now" disabled={refreshing}>
-                <span className="v2-dot" data-open={marketOpen} aria-hidden />
-                <span>{marketOpen ? "Market open" : "Market closed"}</span>
+                <span className="v2-dot" data-open={marketOpen} data-session={p.session} aria-hidden />
+                <span>{SESSION_LABEL[p.session]}</span>
                 <span className="v2-status-sub">{refreshing ? "Updating" : ago(lastRefreshedAt)}</span>
               </button>
               <button className="btn btn-ghost v2-search" onClick={() => setPaletteOpen(true)} aria-label="Search and commands">
