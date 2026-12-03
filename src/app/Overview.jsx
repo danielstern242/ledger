@@ -62,7 +62,7 @@ export function Overview({ p, ex, holdingsValue, onOpenHolding, onGoHoldings, on
           <div style={{ fontSize: 13, color: "var(--text-3)", marginBottom: 6 }}>
             Total value{p.currentAccount !== "all" ? ` in ${p.currentAccount}` : ""}
           </div>
-          <div className="fig" style={{ fontSize: "clamp(44px, 7vw, 76px)", fontWeight: 300, letterSpacing: "-0.035em", lineHeight: 1 }}>
+          <div className="fig yas-hero-value" style={{ fontSize: "clamp(44px, 7vw, 76px)", fontWeight: 300, letterSpacing: "-0.035em", lineHeight: 1 }}>
             {dollars}{cents && <span style={{ color: "var(--text-3)", fontSize: "0.45em", letterSpacing: "-0.01em", marginLeft: 2 }}>.{cents}</span>}
           </div>
           <p style={{ fontSize: 16, color: "var(--text-2)", margin: "14px 0 0", maxWidth: 640 }}>

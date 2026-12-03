@@ -1,0 +1,168 @@
+/* Yassify — "Dream House" theme. Hot pink and bubblegum, glitter shimmer on the big
+   numbers, bouncy cards and buttons. The moving parts (sparkle trail, confetti,
+   pop-up messages) live in Yassify.jsx; everything here is plain CSS so it turns
+   off the moment the theme does. */
+@import url("https://fonts.googleapis.com/css2?family=Pacifico&family=Quicksand:wght@400;500;600;700&display=swap");
+
+.v2[data-theme="yassify"] {
+  color-scheme: light;
+  --ground:        #fff0f7;
+  --panel:         #ffffff;
+  --panel-raised:  #ffe3f1;
+  --rule:          rgba(255, 45, 149, 0.16);
+  --rule-strong:   rgba(255, 45, 149, 0.32);
+  --engrave:       rgba(255, 45, 149, 0.55);
+
+  --text-1: #5c0833;
+  --text-2: #7a1a4c;
+  --text-3: #a3487a;
+  --text-4: #c47aa3;
+
+  --accent:     #ff2d95;
+  --accent-dim: rgba(255, 45, 149, 0.1);
+  --accent-bd:  rgba(255, 45, 149, 0.38);
+  --on-accent:  #ffffff;
+
+  --up:      #e6007a;  --up-dim:   rgba(230, 0, 122, 0.1);   --up-bd:   rgba(230, 0, 122, 0.3);
+  --down:    #8a5cf6;  --down-dim: rgba(138, 92, 246, 0.1);  --down-bd: rgba(138, 92, 246, 0.3);
+
+  --cat-1: #ff2d95; --cat-2: #ff8fc8; --cat-3: #c13584; --cat-4: #ffb347;
+  --cat-5: #b388ff; --cat-6: #ff6f91; --cat-7: #f78fb3; --cat-8: #e056fd;
+  --cat-9: #f8a5c2; --cat-10: #fcd5e5;
+  --cat-other: #f3c4da;
+
+  --shadow: rgba(255, 45, 149, 0.18);
+
+  font-family: "Quicksand", "IBM Plex Sans", sans-serif;
+  font-weight: 500;
+  background:
+    radial-gradient(circle at 12% 8%, rgba(255, 143, 200, 0.35), transparent 40%),
+    radial-gradient(circle at 88% 30%, rgba(255, 215, 236, 0.9), transparent 45%),
+    radial-gradient(circle, rgba(255, 45, 149, 0.13) 1.2px, transparent 1.6px) 0 0 / 22px 22px,
+    var(--ground);
+  background-attachment: fixed;
+}
+
+/* Fonts: rounded body, script headings */
+.v2[data-theme="yassify"] .fig, .v2[data-theme="yassify"] .num, .v2[data-theme="yassify"] .mono,
+.v2[data-theme="yassify"] .serif, .v2[data-theme="yassify"] [style*="JetBrains"], .v2[data-theme="yassify"] [style*="Fraunces"],
+.v2[data-theme="yassify"] text, .v2[data-theme="yassify"] .recharts-text {
+  font-family: "Quicksand", sans-serif !important;
+}
+.v2[data-theme="yassify"] h1, .v2[data-theme="yassify"] h2, .v2[data-theme="yassify"] h3 {
+  font-family: "Pacifico", cursive; font-weight: 400 !important; letter-spacing: 0.01em; color: var(--accent);
+}
+
+/* Wordmark: a crown and a script logo */
+.v2[data-theme="yassify"] .v2-wordmark { font-family: "Pacifico", cursive; font-weight: 400; font-size: 22px; color: var(--accent); }
+.v2[data-theme="yassify"] .v2-wordmark::before { content: "👑"; border: 0; background: none; width: auto; height: auto; font-size: 18px;
+  animation: yas-bob 2.4s ease-in-out infinite; }
+.v2[data-theme="yassify"] .v2-wordmark::after { content: "✨"; font-size: 14px; animation: yas-twinkle 1.6s ease-in-out infinite; }
+
+/* Header */
+.v2[data-theme="yassify"] .v2-top { background: rgba(255, 240, 247, 0.82); border-bottom: 2px solid var(--rule-strong); }
+.v2[data-theme="yassify"] .v2-nav button { border-radius: 999px; font-weight: 600; transition: transform .2s cubic-bezier(.3,1.6,.5,1); }
+.v2[data-theme="yassify"] .v2-nav button:hover { transform: translateY(-2px) rotate(-2deg); color: var(--accent); }
+.v2[data-theme="yassify"] .v2-nav button[aria-current="page"] { background: var(--accent); color: #fff; box-shadow: 0 4px 14px var(--shadow); }
+.v2[data-theme="yassify"] .v2-dot[data-open="true"] { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); animation: pulse 1.2s infinite; }
+
+/* Surfaces: rounded, pink-edged, lift and wiggle on hover */
+.v2[data-theme="yassify"] .card, .v2[data-theme="yassify"] .panel {
+  border-radius: 22px; border: 2px solid var(--rule);
+  box-shadow: 0 8px 24px var(--shadow), inset 0 0 0 1px rgba(255, 255, 255, 0.8);
+  transition: transform .35s cubic-bezier(.3,1.6,.5,1), box-shadow .3s;
+}
+.v2[data-theme="yassify"] .card:hover, .v2[data-theme="yassify"] .panel:hover {
+  transform: translateY(-3px); box-shadow: 0 14px 34px rgba(255, 45, 149, 0.26), inset 0 0 0 1px #fff;
+}
+
+/* Buttons: pill-shaped and squishy */
+.v2[data-theme="yassify"] .btn, .v2[data-theme="yassify"] .seg, .v2[data-theme="yassify"] .seg button,
+.v2[data-theme="yassify"] .icon-btn, .v2[data-theme="yassify"] input, .v2[data-theme="yassify"] select { border-radius: 999px; }
+.v2[data-theme="yassify"] .btn, .v2[data-theme="yassify"] .seg button, .v2[data-theme="yassify"] .v2-chip {
+  transition: transform .18s cubic-bezier(.3,1.8,.5,1), background .2s;
+}
+.v2[data-theme="yassify"] .btn:hover, .v2[data-theme="yassify"] .seg button:hover { transform: scale(1.06); }
+.v2[data-theme="yassify"] .btn:active, .v2[data-theme="yassify"] .seg button:active, .v2[data-theme="yassify"] .v2-nav button:active { transform: scale(0.9); }
+.v2[data-theme="yassify"] .btn-primary { background: linear-gradient(90deg, #ff2d95, #ff8fc8, #ff2d95); background-size: 200% 100%;
+  animation: yas-sheen 3s linear infinite; border: 0; }
+.v2[data-theme="yassify"] .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
+/* The big total: glitter shimmer */
+.v2[data-theme="yassify"] .yas-hero-value {
+  background: linear-gradient(100deg, #ff2d95 0%, #ff8fc8 25%, #fff 35%, #ff8fc8 45%, #ff2d95 60%, #c13584 100%);
+  background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: yas-sheen 3.5s linear infinite; font-weight: 700 !important;
+  filter: drop-shadow(0 3px 0 rgba(255, 45, 149, 0.15));
+}
+.v2[data-theme="yassify"] .yas-hero-value span { color: inherit !important; -webkit-text-fill-color: transparent; }
+.v2.privacy[data-theme="yassify"] .yas-hero-value { filter: blur(9px); }
+
+/* Gains and losses: pulsing badges */
+.v2[data-theme="yassify"] .up-bg, .v2[data-theme="yassify"] .down-bg, .v2[data-theme="yassify"] .accent-bg { border-radius: 999px; animation: yas-bob 2.6s ease-in-out infinite; }
+
+/* Tables: pink rows that do a little shimmy */
+.v2[data-theme="yassify"] .v2-table tbody tr { transition: transform .2s cubic-bezier(.3,1.6,.5,1); }
+.v2[data-theme="yassify"] .v2-table tbody tr:hover { transform: translateX(4px); }
+.v2[data-theme="yassify"] .v2-table tbody tr:hover td { background: #ffe3f1; }
+
+/* Pages twirl in when you switch tabs */
+.v2[data-theme="yassify"] .v2-main > * { animation: yas-enter .55s cubic-bezier(.2,1.4,.4,1) both; }
+
+/* Toasts: hot pink pills */
+.v2[data-theme="yassify"] .toast-enter > div, .v2[data-theme="yassify"] .toast-exit > div {
+  background: linear-gradient(90deg, #ff2d95, #ff6fb5) !important; color: #fff !important; border-radius: 999px !important;
+  box-shadow: 0 10px 30px rgba(255, 45, 149, 0.45) !important; font-weight: 600;
+}
+
+/* Scrollbar and selection */
+.v2[data-theme="yassify"] ::selection { background: #ff8fc8; color: #fff; }
+.v2[data-theme="yassify"] { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='26' height='26'><text x='2' y='20' font-size='18'>💅</text></svg>") 4 4, auto; }
+.v2[data-theme="yassify"] button, .v2[data-theme="yassify"] a, .v2[data-theme="yassify"] [role="button"], .v2[data-theme="yassify"] tr {
+  cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='26' height='26'><text x='2' y='20' font-size='18'>✨</text></svg>") 8 8, pointer;
+}
+
+/* The yassify switch in the header */
+.v2 .yas-btn { position: relative; }
+.v2[data-theme="yassify"] .yas-btn { color: #fff; background: linear-gradient(135deg, #ff2d95, #ff8fc8); animation: yas-sheen 2s linear infinite; background-size: 200% 100%; }
+
+/* Effects layer (Yassify.jsx) */
+.yas-layer { position: fixed; inset: 0; pointer-events: none; z-index: 80; overflow: hidden; }
+.yas-pop {
+  position: fixed; z-index: 85; pointer-events: none; transform: translate(-50%, -100%);
+  background: linear-gradient(90deg, #ff2d95, #ff6fb5); color: #fff; font-family: "Quicksand", sans-serif; font-weight: 700;
+  font-size: 14px; padding: 8px 16px; border-radius: 999px; white-space: nowrap; box-shadow: 0 10px 30px rgba(255, 45, 149, 0.45);
+  animation: yas-pop 2.6s cubic-bezier(.2,1.4,.4,1) forwards;
+}
+.yas-pop::after { content: ""; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: #ff6fb5; }
+.yas-banner {
+  position: fixed; left: 50%; top: 42%; z-index: 90; pointer-events: none; transform: translate(-50%, -50%);
+  font-family: "Pacifico", cursive; font-size: clamp(40px, 8vw, 96px); color: #ff2d95; white-space: nowrap;
+  text-shadow: 0 0 0 #fff, 4px 4px 0 #fff, 8px 8px 0 #ffb3da; animation: yas-banner 2.4s cubic-bezier(.2,1.4,.4,1) forwards;
+}
+.yas-flash { position: fixed; inset: 0; z-index: 88; pointer-events: none; background: radial-gradient(circle, #fff 0%, #ff8fc8 60%, #ff2d95 100%);
+  animation: yas-flash .9s ease-out forwards; }
+
+@keyframes yas-sheen { from { background-position: 0% 50% } to { background-position: 250% 50% } }
+@keyframes yas-bob { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-3px) } }
+@keyframes yas-twinkle { 0%, 100% { opacity: .3; transform: scale(.7) rotate(0) } 50% { opacity: 1; transform: scale(1.15) rotate(20deg) } }
+@keyframes yas-enter { from { opacity: 0; transform: translateY(18px) scale(.97) rotate(-.6deg) } to { opacity: 1; transform: none } }
+@keyframes yas-pop {
+  0% { opacity: 0; transform: translate(-50%, -60%) scale(.4) rotate(-8deg) }
+  15% { opacity: 1; transform: translate(-50%, -110%) scale(1.08) rotate(3deg) }
+  25% { transform: translate(-50%, -105%) scale(1) rotate(0) }
+  80% { opacity: 1 }
+  100% { opacity: 0; transform: translate(-50%, -170%) scale(.95) }
+}
+@keyframes yas-banner {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.2) rotate(-20deg) }
+  25% { opacity: 1; transform: translate(-50%, -50%) scale(1.15) rotate(4deg) }
+  35% { transform: translate(-50%, -50%) scale(1) rotate(-2deg) }
+  80% { opacity: 1; transform: translate(-50%, -50%) scale(1.02) rotate(0) }
+  100% { opacity: 0; transform: translate(-50%, -70%) scale(1.3) }
+}
+@keyframes yas-flash { from { opacity: .85 } to { opacity: 0 } }
+
+@media (prefers-reduced-motion: reduce) {
+  .v2[data-theme="yassify"] *, .yas-pop, .yas-banner { animation: none !important; transition: none !important; }
+}

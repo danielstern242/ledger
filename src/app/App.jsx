@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle, BarChart3, Landmark, Check, Download, Eye, EyeOff, Globe, LayoutDashboard, List, Loader2, Moon,
-  MoreHorizontal, Plus, Receipt, RefreshCw, Search, Settings, Sun, Upload, Wallet,
+  MoreHorizontal, Plus, Receipt, RefreshCw, Search, Settings, Sparkles, Sun, Upload, Wallet,
 } from "lucide-react";
 import { AnalyticsView } from "../components/AnalyticsView.jsx";
 import { HoldingModal } from "../components/HoldingModal.jsx";
@@ -22,6 +22,9 @@ import { netWorthOf } from "./NetWorth.jsx";
 import { usePortfolio } from "./usePortfolio.js";
 import { Drawer, Menu, PrivacyContext } from "./ui.jsx";
 import "./theme.css";
+import "./yassify.css";
+import { Yassify } from "./Yassify.jsx";
+import { yass } from "./yass.js";
 
 const VIEWS = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -117,6 +120,22 @@ export default function App() {
   const selected = p.selected ? p.enriched.find((h) => h.id === p.selected.id) || null : null;
   const isDark = theme === "dark";
   const toast = useCallback((msg, type = "ok") => { p.setToastExiting(false); p.setToast({ type, msg }); }, [p]);
+  // Yassify: celebrate every good-news toast (refresh, sync, import, save)
+  const yassOn = theme === "yassify";
+  useEffect(() => {
+    if (!yassOn || !p.toast || p.toast.type !== "ok") return;
+    const m = p.toast.msg || "";
+    const quip = /price/i.test(m) ? "Fresh prices, fresh face 💅" : /sync/i.test(m) ? "Bank synced. She's organized." : /import/i.test(m) ? "Data imported. Ate." :
+      /added|updated|removed/i.test(m) ? "Portfolio edit? Serve." : null;
+    yass("toast", { text: quip });
+  }, [p.toast, yassOn]);
+  // The switch: remembers light or dark so turning it off goes back
+  const toggleYassify = useCallback(() => {
+    if (theme === "yassify") { setTheme(localStorage.getItem("ledger-theme-before-yass") || "dark"); return; }
+    localStorage.setItem("ledger-theme-before-yass", theme);
+    setTheme("yassify");
+    setTimeout(() => yass("enter"), 60);
+  }, [theme, setTheme]);
 
   // Net worth: every holding (whatever account is selected), plus accounts kept on the Overview
   const holdingsValue = useMemo(() => p.enriched.filter((h) => !p.excludedIds.has(h.id)).reduce((s, h) => s + (h.value || 0), 0), [p.enriched, p.excludedIds]);
@@ -170,9 +189,10 @@ export default function App() {
     { label: "Refresh prices now", icon: RefreshCw, run: () => handleRefresh(), onClick: () => handleRefresh(), keywords: "update quotes" },
     { label: isDark ? "Switch to light mode" : "Switch to dark mode", icon: isDark ? Sun : Moon, run: () => setTheme(isDark ? "light" : "dark"), onClick: () => setTheme(isDark ? "light" : "dark"), keywords: "theme" },
     { label: privacy ? "Show amounts" : "Hide amounts", icon: privacy ? Eye : EyeOff, run: () => setPrivacy((x) => !x), onClick: () => setPrivacy((x) => !x), keywords: "privacy" },
+    { label: theme === "yassify" ? "Un-yassify (back to normal)" : "Yassify ✨", icon: Sparkles, run: toggleYassify, onClick: toggleYassify, keywords: "theme pink fun glam slay" },
     { label: "Connected accounts", icon: Landmark, run: () => setConnOpen(true), onClick: () => setConnOpen(true), keywords: "plaid bank sync connect bank of america merrill automatic" },
     { label: "Settings", icon: Settings, run: () => setSettingsOpen(true), onClick: () => setSettingsOpen(true), keywords: "earliest purchase date preferences plaid anthropic api keys connections" },
-  ], [p, handleRefresh, isDark, privacy, setTheme]);
+  ], [p, handleRefresh, isDark, privacy, setTheme, theme, toggleYassify]);
 
   const commands = useMemo(() => [
     ...VIEWS.map((v) => ({ label: `Go to ${v.label}`, icon: v.icon, group: "Pages", run: () => setView(v.id) })),
@@ -225,6 +245,10 @@ export default function App() {
               <button className="btn btn-ghost v2-search" onClick={() => setPaletteOpen(true)} aria-label="Search and commands">
                 <Search size={14} /><span className="v2-search-label">Search</span><kbd>⌘K</kbd>
               </button>
+              <button className="btn btn-ghost icon-btn yas-btn" onClick={toggleYassify} aria-pressed={theme === "yassify"}
+                aria-label={theme === "yassify" ? "Turn off Yassify" : "Yassify"} title={theme === "yassify" ? "Un-yassify" : "Yassify ✨"}>
+                <Sparkles size={16} />
+              </button>
               <button className="btn btn-ghost icon-btn" onClick={() => setPrivacy((x) => !x)} aria-pressed={privacy}
                 aria-label={privacy ? "Show amounts" : "Hide amounts"} title={privacy ? "Show amounts" : "Hide amounts"}>
                 {privacy ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -233,7 +257,7 @@ export default function App() {
                 trigger={({ toggle, open }) => (
                   <button className="btn btn-ghost icon-btn" onClick={toggle} aria-expanded={open} aria-label="More actions"><MoreHorizontal size={16} /></button>
                 )}
-                items={[actions[0], actions[1], actions[3], actions[7], "-", actions[2], "-", actions[4], actions[5], actions[8]]}
+                items={[actions[0], actions[1], actions[3], actions[8], "-", actions[2], "-", actions[4], actions[5], actions[7], actions[9]]}
               />
             </div>
           </div>
@@ -264,6 +288,8 @@ export default function App() {
             </div>
           )}
         </main>
+
+        {theme === "yassify" && <Yassify holdings={p.activeEnriched} totals={p.totals} hidden={privacy} view={view} loaded={p.loaded && !!lastRefreshedAt} />}
 
         <footer className="v2-foot">
           <span>Prices from Yahoo Finance and may be delayed.</span>
