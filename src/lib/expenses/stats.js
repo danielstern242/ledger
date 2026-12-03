@@ -99,7 +99,7 @@ export function cumulativeByDay(rows, month) {
 
 // Recurring charges: a merchant charged in at least 3 of the last 6 months with
 // similar amounts. Flags price changes and charges that started recently.
-const RECURRING_CATEGORIES = new Set(["Subscriptions", "Utilities", "Insurance", "Entertainment", "Fitness", "Health", "Other"]);
+const RECURRING_CATEGORIES = new Set(["Subscriptions", "Utilities", "Insurance", "Entertainment", "Fitness", "Health", "Personal Care", "Other"]);
 export function recurringCharges(rows) {
   const months = monthsWithData(rows);
   const window = months.slice(-6);

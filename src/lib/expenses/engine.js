@@ -12,7 +12,7 @@
 // Category order matters: the first eight get the fixed chart colors.
 export const CATEGORIES = [
   "Rent", "Groceries", "Dining", "Transport", "Shopping", "Subscriptions", "Entertainment", "Health",
-  "Travel", "Utilities", "Insurance", "Fitness", "Cash/ATM", "Peer Payments", "Other",
+  "Travel", "Utilities", "Insurance", "Fitness", "Personal Care", "Cash/ATM", "Peer Payments", "Other",
   "Investments", "Income", "Reimbursement",
 ];
 // Categories that count as spending
@@ -30,11 +30,13 @@ export const categoryColor = (c) => {
 };
 
 export const RULES = [
-  { cat:'TRANSFER', p:['ONLINE BANKING PAYMENT TO CRD','MOBILE BANKING PAYMENT TO CRD','PAYMENT FROM CHK','PAYMENT FROM SAV','ONLINE PAYMENT FROM CHK','ONLINE PAYMENT FROM SAV','ONLINE BANKING TRANSFER FROM CHK','ONLINE BANKING TRANSFER FROM SAV','ONLINE BANKING TRANSFER TO CHK','ONLINE BANKING TRANSFER TO SAV','BANKCARD PAYMENT','CREDIT CARD PAYMENT','BANK OF AMERICA PAYMENT','AUTOPAY PAYMENT','ONLINE BILL PAYMENT','BANK DEBIT CARD PAYMENT'] },
+  { cat:'TRANSFER', p:['ONLINE BANKING PAYMENT TO CRD','MOBILE BANKING PAYMENT TO CRD','PAYMENT FROM CHK','PAYMENT FROM SAV','ONLINE PAYMENT FROM CHK','ONLINE PAYMENT FROM SAV','ONLINE BANKING TRANSFER FROM CHK','ONLINE BANKING TRANSFER FROM SAV','ONLINE BANKING TRANSFER TO CHK','ONLINE BANKING TRANSFER TO SAV','BANKCARD PAYMENT','CREDIT CARD PAYMENT','CREDIT CARD BILL PAYMENT','BANK OF AMERICA PAYMENT','AUTOPAY PAYMENT','ONLINE BILL PAYMENT','BANK DEBIT CARD PAYMENT'] },
   { cat:'Income', p:['DES:PAYROLL','PAYROLL','DIRECT DEP','DIR DEP','BKOFAMERICA MOBILE','PREFERRED REWARDS-ATM OPER REBATE'] },
   // Venmo cash-out: money friends sent you, mostly paying you back, so it offsets spending
   { cat:'Reimbursement', p:['VENMO DES:CASHOUT'] },
-  { cat:'Fitness', p:['EQUINOX','VOLO*','VOLOSPORTS','SPORTS BASEMENT','BIG 5 SPORTING','SPORT CLIPS','BEAR VALLEY','BEAR VALLEY - RETAIL'] },
+  { cat:'Fitness', p:['EQUINOX','VOLO*','VOLOSPORTS','SPORTS BASEMENT','BIG 5 SPORTING','BEAR VALLEY','BEAR VALLEY - RETAIL'] },
+  // Hair, brows, nails, waxing, beauty products
+  { cat:'Personal Care', p:['SPORT CLIPS','SUPERCUTS','GREAT CLIPS','BARBER','SALON','EYEBROW','BROW BEAUTY','BROW BAR','WAXING','WAX CENTER','EUROPEAN WAX','NAIL SPA','NAILS','ULTA BEAUTY','SEPHORA','DRYBAR'] },
   { cat:'Groceries', p:["TRADER JOE","NICK'S SUPER MARKET","NICK S SUPER MARKET","WHOLE FOODS","WHOLEFDS","SAFEWAY","SPROUTS","GROCERY","SUPERMARKET","SMART & FINAL","COSTCO WHSE","LUCKY STORES","POLK STREET MARKET","UNION STREET PRODUCE","FALLETTI FOODS","SIERRA HILLS MARKET","EDDYS MARKET","LUKE'S LOCAL","COIT LIQUORS","7-ELEVEN"] },
   { cat:'Dining', p:['DD *DOORDASH','DOORDASH','UBER EATS','UBEREATS','GRUBHUB','SHAKE SHACK','MCDONALD','CHIPOTLE','STARBUCKS','SAN TUNG','CRUMBS','CILANTRO SF','KATSUYA','KINGBOB','BIRD HAYES','YO TAMBIEN','CAFFE CAPRICCIO','ARMK ','TST* ','IN-N-OUT','IN-N-OUTFISHERMAN','IT\'SUGAR','PRIMOS PIZZERIA','ZUNI CAFE','LEOS TACOS','POKE ORIGIN','ALIMENTO','ALAMO DRAFTHOUSE','DANNY COYLE','BUS STOP','LSU SWEETIES','NORTH BEACH CANTINA','FIDDLE FIG','FIOR DITALIA','PAULAS CAFE','GIOVANNI ITALIAN','MARA\'S ITALIAN','BOARDROOM','FLYWHEEL COFFEE','TRAD\'R SAM','PROTOCOL SF','DISPATCHING IT','RESTAURANT','TAQUERIA','CANTINA','RAMEN','SUSHI','PIZZA','COFFEE','CAFFE','CAFE ','KITCHEN','GRILL','DINER','BRUNCH','EATERY','BAKERY','BURGER','TACOS','STEAKHOUSE','BREWERY','TAVERN','BOBA','PUB '] },
   { cat:'Travel', p:['DELTA AIR','UNITED AIRLINES','UNITED 0','AMERICAN AIR','ALASKA AIR','SOUTHWEST AIR','JETBLUE','FRONTIER AI','SPIRIT AIRL','HAWAIIAN AIR','AIR CANADA','BRITISH AIRWAYS','LUFTHANSA','AIR FRANCE','RYANAIR','EASYJET','AIRBNB','VRBO','MARRIOTT','HILTON','HYATT','IHG','HOLIDAY INN','EXPEDIA','BOOKING.COM','HOTELS.COM','HOTEL ','PRICELINE','KAYAK','HERTZ','AVIS ','ENTERPRISE RENT','BUDGET RENT','NATIONAL CAR','TSA PRECHECK','GLOBAL ENTRY','FOREIGN TRANSACTION FEE'] },
@@ -165,7 +167,7 @@ const PFC_MAP = [
   ["FOOD_AND_DRINK_GROCERIES", "Groceries"], ["FOOD_AND_DRINK_BEER_WINE_AND_LIQUOR", "Groceries"], ["FOOD_AND_DRINK_", "Dining"],
   ["ENTERTAINMENT_", "Entertainment"],
   ["GENERAL_MERCHANDISE_", "Shopping"], ["HOME_IMPROVEMENT_", "Shopping"],
-  ["MEDICAL_", "Health"], ["PERSONAL_CARE_GYMS_AND_FITNESS_CENTERS", "Fitness"],
+  ["MEDICAL_", "Health"], ["PERSONAL_CARE_GYMS_AND_FITNESS_CENTERS", "Fitness"], ["PERSONAL_CARE_", "Personal Care"],
   ["GENERAL_SERVICES_INSURANCE", "Insurance"], ["GENERAL_SERVICES_AUTOMOTIVE", "Transport"],
   ["TRANSPORTATION_", "Transport"], ["TRAVEL_", "Travel"],
   ["RENT_AND_UTILITIES_RENT", "Rent"], ["RENT_AND_UTILITIES_", "Utilities"],
@@ -220,6 +222,26 @@ export function recategorize(txns, rules, profile) {
     if (cat === "TRANSFER" || cat === t.category) return t;
     return { ...t, category: cat, needsReview: cat === "Other" ? t.needsReview : undefined };
   });
+}
+
+// When Ledger's built-in rules change, bring existing transactions in line (only ones you
+// didn't set by hand and your own rules don't cover): card payments that slipped through
+// are removed, and rows move to categories the built-in rules now pick (Personal Care,
+// Reimbursement for Venmo cash-outs). Returns { txns, removed, moved }.
+const MIGRATE_TO = new Set(["Personal Care", "Reimbursement"]);
+export function migrateBuiltIns(txns, rules, profile) {
+  let removed = 0, moved = 0;
+  const out = [];
+  for (const t of txns) {
+    if (t.locked) { out.push(t); continue; }
+    const cat = categorize(t.description, rules, profile, t);
+    if (cat === "TRANSFER") { removed++; continue; }
+    if (MIGRATE_TO.has(cat) && cat !== t.category && !matchUserRule(t.description, rules)) {
+      moved++; const u = { ...t, category: cat }; delete u.needsReview; out.push(u); continue;
+    }
+    out.push(t);
+  }
+  return { txns: out, removed, moved };
 }
 
 // Pair reimbursements (e.g. a roommate's Zelle for their share) with the expense they

@@ -2,7 +2,7 @@
 // each stored as a JSON file under data/ via /api/store. Every change saves
 // immediately; a write is refused if the file changed on disk since it was loaded.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { analyze, normalizeMerchant, recategorize, setCategoryRanking } from "../../lib/expenses/engine.js";
+import { analyze, migrateBuiltIns, normalizeMerchant, recategorize, setCategoryRanking } from "../../lib/expenses/engine.js";
 import { lastDataDate, monthsWithData, spendByCategory } from "../../lib/expenses/stats.js";
 import { mergeStatement, mergeSynced, parseStatement } from "../../lib/expenses/statements.js";
 import { applyReview } from "../../lib/expenses/aiReview.js";
@@ -60,12 +60,15 @@ export function useExpenses() {
     return queues.current[name];
   }, []);
 
-  // One-time fix: Venmo cash-outs used to count as Income; they're reimbursements (negative spending)
+  // After an update to Ledger's built-in rules: drop card payments that slipped through and
+  // move rows to newly recognized categories (backup first; see migrateBuiltIns)
   useEffect(() => {
     if (!loaded) return;
-    const fix = (t) => !t.locked && t.category === "Income" && /VENMO DES:CASHOUT/i.test(t.description);
-    const txns = stateRef.current.transactions;
-    if (txns.some(fix)) save("transactions", txns.map((t) => (fix(t) ? { ...t, category: "Reimbursement" } : t)));
+    const s = stateRef.current;
+    const m = migrateBuiltIns(s.transactions, s.rules, s.profile);
+    if (!m.removed && !m.moved) return;
+    fetch("/api/store-backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label: "update" }) })
+      .then((r) => { if (r.ok) save("transactions", m.txns); });
   }, [loaded, save]);
 
   const { transactions, rules, merchants, profile, accounts } = state;
