@@ -172,6 +172,18 @@ export function usePortfolio() {
   };
 
   const handleSave = async (h) => {
+    // A new purchase of a stock you already hold: more shares, a new average cost,
+    // and the purchase recorded on its date (the value chart shows it as new money)
+    if(h.addPurchase){
+      const {id,shares:s,cost:c,date}=h.addPurchase;
+      const cur=holdings.find(x=>x.id===id);
+      if(!cur) return;
+      const total=cur.shares+s;
+      setHoldings(p=>p.map(x=>x.id===id?{...x,shares:+total.toFixed(6),costBasis:+((x.shares*x.costBasis+s*c)/total).toFixed(4),
+        adds:[...(x.adds||[]),{date,shares:s,cost:c}].sort((a,b)=>String(a.date).localeCompare(String(b.date)))}:x));
+      setToastExiting(false); setToast({type:"ok",msg:`Added ${s} ${cur.ticker} to your holding`}); setModal(null);
+      return;
+    }
     if(h.id){ setHoldings(p=>p.map(x=>x.id===h.id?h:x)); setToastExiting(false); setToast({type:"ok",msg:`Updated ${h.ticker}`}); setModal(null); return; }
     const newH={...h,id:`h-${Date.now()}`};
     fillProfiles([h.ticker]);

@@ -11,9 +11,15 @@ export function HoldingPanel({ h, totalValue, excluded, onEdit, onRemove, onTogg
   const [confirming, setConfirming] = useState(false);
   const weight = totalValue > 0 && !excluded ? (h.value / totalValue) * 100 : null;
   const today = dayContribution(h);
+  // Every purchase with its shares and price. The first one's shares and price are what's
+  // left of the total once the later purchases are taken out (its date may be estimated).
+  const adds = (h.adds || []).map((a) => ({ date: String(a.date).slice(0, 10), shares: Number(a.shares), cost: Number(a.cost) }));
+  const addShares = adds.reduce((s, a) => s + a.shares, 0);
+  const firstShares = h.shares - addShares;
+  const firstCost = firstShares > 0 ? (h.shares * h.costBasis - adds.reduce((s, a) => s + a.shares * a.cost, 0)) / firstShares : null;
   const lots = [
-    ...(h.purchaseDate ? [{ date: h.purchaseDate, shares: null, cost: null, first: true }] : []),
-    ...(h.adds || []).map((a) => ({ date: String(a.date).slice(0, 10), shares: a.shares, cost: a.cost })),
+    ...(firstShares > 1e-9 ? [{ date: h.purchaseDate || null, shares: +firstShares.toFixed(6), cost: firstCost, first: true }] : []),
+    ...adds,
   ];
 
   return (
@@ -61,15 +67,18 @@ export function HoldingPanel({ h, totalValue, excluded, onEdit, onRemove, onTogg
 
       {lots.length > 0 && (
         <>
-          <h3 style={{ fontSize: 14, fontWeight: 500, margin: "22px 0 8px" }}>Purchases</h3>
+          <h3 style={{ fontSize: 14, fontWeight: 500, margin: "22px 0 8px" }}>Purchases{lots.length > 1 ? ` (${lots.length})` : ""}</h3>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
             <tbody>
               {lots.map((l, i) => (
                 <tr key={i} style={{ borderTop: "1px solid var(--rule)" }}>
-                  <td style={{ padding: "7px 0", color: "var(--text-2)" }}>{new Date(l.date + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</td>
-                  <td className="fig" style={{ textAlign: "right", color: "var(--text-3)" }}>
-                    {l.first ? "First purchase" : <>{hidden ? "•••" : `+${l.shares}`} at {money(l.cost)}</>}
+                  <td style={{ padding: "7px 0", color: "var(--text-2)" }}>
+                    {l.date ? new Date(l.date + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : <span style={{ color: "var(--text-4)" }}>Date not set</span>}
                   </td>
+                  <td className="fig" style={{ textAlign: "right", color: "var(--text-2)" }}>
+                    {hidden ? "•••" : l.shares.toLocaleString("en-US", { maximumFractionDigits: 4 })} sh
+                  </td>
+                  <td className="fig keep-visible" style={{ textAlign: "right", color: "var(--text-3)" }}>{l.cost != null ? `at ${money(l.cost)}` : ""}</td>
                 </tr>
               ))}
             </tbody>

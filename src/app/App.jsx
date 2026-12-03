@@ -306,7 +306,7 @@ export default function App() {
           )}
         </Drawer>
 
-        {p.modal === "add" && <HoldingModal accounts={p.accounts} defaultAccount={p.currentAccount === "all" ? "" : p.currentAccount} onClose={() => p.setModal(null)} onSave={p.handleSave} />}
+        {p.modal === "add" && <HoldingModal holdings={p.holdings} accounts={p.accounts} defaultAccount={p.currentAccount === "all" ? "" : p.currentAccount} onClose={() => p.setModal(null)} onSave={p.handleSave} />}
         {p.modal === "edit" && selected && <HoldingModal holding={selected} accounts={p.accounts} onClose={() => p.setModal(null)} onSave={p.handleSave} />}
         {p.modal === "import" && <ImportModal holdings={p.holdings} accounts={p.accounts} onClose={() => p.setModal(null)} onApply={p.handleImport} />}
 
