@@ -68,7 +68,10 @@ function spanStats(data, bench, i, j) {
   };
 }
 
-function ChartTip({ active, payload, mode, range, hidden }) {
+// Gain in the tooltip: on "All" it's simply value − invested. On a shorter range it's the
+// gain since the range began (purchases count at what you paid), shown with the total.
+const fmtStart = (t) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+function ChartTip({ active, payload, mode, range, hidden, start }) {
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
   return (
@@ -79,7 +82,14 @@ function ChartTip({ active, payload, mode, range, hidden }) {
         <>
           <Row label="Value" value={money(p.value, { hidden })} />
           <Row label="Invested" value={money(p.invested, { hidden })} muted />
-          <Row label="Market gain" value={money(p.cumMarket, { signed: true, hidden })} tone={p.cumMarket} />
+          {range === "MAX" || !start ? (
+            <Row label="Gain" value={money(p.cumMarket, { signed: true, hidden })} tone={p.cumMarket} />
+          ) : (
+            <>
+              <Row label={`Gain since ${fmtStart(start)}`} value={money(p.cumMarket, { signed: true, hidden })} tone={p.cumMarket} />
+              <Row label="Total gain" value={money(p.value - p.invested, { signed: true, hidden })} tone={p.value - p.invested} muted />
+            </>
+          )}
         </>
       ) : (
         <>
@@ -298,7 +308,7 @@ export function HeroChart({ holdings }) {
                 <ReferenceArea x1={data[Math.min(sel.a, sel.b)].t} x2={data[Math.max(sel.a, sel.b)].t}
                   fill="var(--accent)" fillOpacity={0.12} stroke="var(--accent)" strokeOpacity={0.5} ifOverflow="hidden" />
               )}
-              <Tooltip content={sel?.dragging ? () => null : <ChartTip mode={mode} range={range} hidden={hidden} />}
+              <Tooltip content={sel?.dragging ? () => null : <ChartTip mode={mode} range={range} hidden={hidden} start={data[0]?.t} />}
                 cursor={{ stroke: "var(--text-3)", strokeWidth: 1, strokeDasharray: "2 3" }} />
               {mode === "value" ? (
                 <>

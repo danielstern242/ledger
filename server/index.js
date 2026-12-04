@@ -193,7 +193,7 @@ app.post("/api/portfolio/trend", async (req, res) => {
     const cfg = TREND_CONFIG[range];
 
     const { earliestPurchaseDate: earliest = null } = await readSettings();
-    const cacheKey = `trend3:${range}:${earliest}:` + JSON.stringify(
+    const cacheKey = `trend4:${range}:${earliest}:` + JSON.stringify(
       holdings.map((h) => [h.ticker, h.shares, h.costBasis, h.purchaseDate || null, h.adds || [], h.datesBefore || null])
         .sort((a, b) => (a[0] < b[0] ? -1 : 1)));
 
@@ -281,8 +281,11 @@ app.post("/api/portfolio/trend", async (req, res) => {
           value += v;
           invested += l.shares * l.cost;
           if (a === l.start && a > 0) {
-            flow += v;
-            purchases.push({ ticker: l.ticker, date: l.date, shares: l.shares, amount: r2(v), cost: r2(l.cost), inferred: l.inferred, initial: l.initial });
+            // New money is what you paid, not the market price that day: shares bought at a
+            // discount (an employee stock plan) start with a gain, and it counts as gain
+            const paid = l.cost > 0 ? l.shares * l.cost : v;
+            flow += paid;
+            purchases.push({ ticker: l.ticker, date: l.date, shares: l.shares, amount: r2(paid), marketValue: r2(v), cost: r2(l.cost), inferred: l.inferred, initial: l.initial });
           }
           perTicker[l.ticker] = (perTicker[l.ticker] || 0) + l.shares * (c - refClose.get(l));
         }
