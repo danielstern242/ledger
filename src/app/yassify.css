@@ -1,79 +1,81 @@
-/* Yassify — "Dream House" theme. Hot pink and bubblegum, glitter shimmer on the big
-   numbers, bouncy cards and buttons. The moving parts (sparkle trail, confetti,
-   pop-up messages) live in Yassify.jsx; everything here is plain CSS so it turns
-   off the moment the theme does. */
-@import url("https://fonts.googleapis.com/css2?family=Pacifico&family=Quicksand:wght@400;500;600;700&display=swap");
+/* Yassify — "Dream House" theme. Pink-washed glass, deep ink and plum, an italic
+   serif for headings and big numbers, glitter shimmer on the total, bouncy cards and
+   buttons. Colors and type follow the Juice "Dream House" direction (Dec 2026). The
+   moving parts (sparkle trail, confetti, pop-up messages) live in Yassify.jsx;
+   everything here is plain CSS so it turns off the moment the theme does. */
+@import url("https://fonts.googleapis.com/css2?family=Nunito+Sans:opsz,wght@6..12,400;6..12,500;6..12,600;6..12,700&family=Playfair+Display:ital,wght@0,700;1,700&display=swap");
 
 .v2[data-theme="yassify"] {
   color-scheme: light;
-  --ground:        #fff0f7;
-  --panel:         #ffffff;
-  --panel-raised:  #ffe3f1;
-  --rule:          rgba(255, 45, 149, 0.16);
-  --rule-strong:   rgba(255, 45, 149, 0.32);
-  --engrave:       rgba(255, 45, 149, 0.55);
+  --ground:        #fde9f8;
+  --panel:         rgba(255, 255, 255, 0.82);
+  --panel-raised:  #f8ecf6;
+  --rule:          #f3dbf0;
+  --rule-strong:   #ecc6e6;
+  --engrave:       rgba(255, 47, 160, 0.55);
 
-  --text-1: #5c0833;
-  --text-2: #7a1a4c;
-  --text-3: #a3487a;
-  --text-4: #c47aa3;
+  --text-1: #111111;
+  --text-2: #3a2d40;
+  --text-3: #6e6e73;
+  --text-4: #8a8f98;
 
-  --accent:     #ff2d95;
-  --accent-dim: rgba(255, 45, 149, 0.1);
-  --accent-bd:  rgba(255, 45, 149, 0.38);
+  --accent:     #ff2fa0;
+  --accent-dim: rgba(255, 47, 160, 0.1);
+  --accent-bd:  rgba(255, 47, 160, 0.35);
   --on-accent:  #ffffff;
 
-  --up:      #e6007a;  --up-dim:   rgba(230, 0, 122, 0.1);   --up-bd:   rgba(230, 0, 122, 0.3);
-  --down:    #8a5cf6;  --down-dim: rgba(138, 92, 246, 0.1);  --down-bd: rgba(138, 92, 246, 0.3);
+  --up:      #079d6c;  --up-dim:   rgba(22, 185, 129, 0.12); --up-bd:   rgba(7, 157, 108, 0.3);
+  --down:    #e0133f;  --down-dim: rgba(243, 75, 120, 0.1);  --down-bd: rgba(224, 19, 63, 0.3);
 
-  --cat-1: #ff2d95; --cat-2: #ff8fc8; --cat-3: #c13584; --cat-4: #ffb347;
-  --cat-5: #b388ff; --cat-6: #ff6f91; --cat-7: #f78fb3; --cat-8: #e056fd;
-  --cat-9: #f8a5c2; --cat-10: #fcd5e5;
-  --cat-other: #f3c4da;
+  --cat-1: #ff2fa0; --cat-2: #2fbf8f; --cat-3: #7c5cff; --cat-4: #ff85cb;
+  --cat-5: #fb7185; --cat-6: #f5b82e; --cat-7: #b85cff; --cat-8: #2b2433;
+  --cat-9: #e9a6d6; --cat-10: #f3d3ec;
+  --cat-other: #e6cfe2;
 
-  --shadow: rgba(255, 45, 149, 0.18);
+  --shadow: rgba(244, 63, 169, 0.14);
 
-  font-family: "Quicksand", "IBM Plex Sans", sans-serif;
-  font-weight: 500;
+  font-family: "Nunito Sans", "IBM Plex Sans", sans-serif;
   background:
-    radial-gradient(circle at 12% 8%, rgba(255, 143, 200, 0.35), transparent 40%),
-    radial-gradient(circle at 88% 30%, rgba(255, 215, 236, 0.9), transparent 45%),
-    radial-gradient(circle, rgba(255, 45, 149, 0.13) 1.2px, transparent 1.6px) 0 0 / 22px 22px,
-    var(--ground);
+    radial-gradient(circle at 6% 4%, rgba(255, 184, 228, 0.5), transparent 32%),
+    radial-gradient(circle at 96% 96%, rgba(226, 198, 255, 0.5), transparent 34%),
+    linear-gradient(135deg, #fff4fc 0%, #fde9f8 48%, #f0eaff 100%);
   background-attachment: fixed;
 }
 
-/* Fonts: rounded body, script headings */
+/* Fonts: clean sans for numbers and text, italic serif for headings */
 .v2[data-theme="yassify"] .fig, .v2[data-theme="yassify"] .num, .v2[data-theme="yassify"] .mono,
 .v2[data-theme="yassify"] .serif, .v2[data-theme="yassify"] [style*="JetBrains"], .v2[data-theme="yassify"] [style*="Fraunces"],
 .v2[data-theme="yassify"] text, .v2[data-theme="yassify"] .recharts-text {
-  font-family: "Quicksand", sans-serif !important;
+  font-family: "Nunito Sans", sans-serif !important;
 }
 .v2[data-theme="yassify"] h1, .v2[data-theme="yassify"] h2, .v2[data-theme="yassify"] h3 {
-  font-family: "Pacifico", cursive; font-weight: 400 !important; letter-spacing: 0.01em; color: var(--accent);
+  font-family: "Playfair Display", Georgia, serif; font-style: italic; font-weight: 700 !important;
+  letter-spacing: -0.01em; color: var(--text-1);
 }
 
-/* Wordmark: a crown and a script logo */
-.v2[data-theme="yassify"] .v2-wordmark { font-family: "Pacifico", cursive; font-weight: 400; font-size: 22px; color: var(--accent); }
+/* Wordmark: a crown and an italic serif logo */
+.v2[data-theme="yassify"] .v2-wordmark { font-family: "Playfair Display", Georgia, serif; font-style: italic; font-weight: 700;
+  font-size: 22px; letter-spacing: -0.02em; color: var(--text-1); }
 .v2[data-theme="yassify"] .v2-wordmark::before { content: "👑"; border: 0; background: none; width: auto; height: auto; font-size: 18px;
   animation: yas-bob 2.4s ease-in-out infinite; }
-.v2[data-theme="yassify"] .v2-wordmark::after { content: "✨"; font-size: 14px; animation: yas-twinkle 1.6s ease-in-out infinite; }
+.v2[data-theme="yassify"] .v2-wordmark::after { content: "✦"; font-size: 13px; color: var(--accent); animation: yas-twinkle 1.6s ease-in-out infinite; }
 
 /* Header */
-.v2[data-theme="yassify"] .v2-top { background: rgba(255, 240, 247, 0.82); border-bottom: 2px solid var(--rule-strong); }
+.v2[data-theme="yassify"] .v2-top { background: rgba(255, 255, 255, 0.72); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-bottom: 1px solid var(--rule); }
 .v2[data-theme="yassify"] .v2-nav button { border-radius: 999px; font-weight: 600; transition: transform .2s cubic-bezier(.3,1.6,.5,1); }
 .v2[data-theme="yassify"] .v2-nav button:hover { transform: translateY(-2px) rotate(-2deg); color: var(--accent); }
-.v2[data-theme="yassify"] .v2-nav button[aria-current="page"] { background: var(--accent); color: #fff; box-shadow: 0 4px 14px var(--shadow); }
+.v2[data-theme="yassify"] .v2-nav button[aria-current="page"] { background: linear-gradient(135deg, #ff2fa0, #f43fa9); color: #fff; box-shadow: 0 4px 14px rgba(255, 47, 160, 0.34); }
 .v2[data-theme="yassify"] .v2-dot[data-open="true"] { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); animation: pulse 1.2s infinite; }
 
 /* Surfaces: rounded, pink-edged, lift and wiggle on hover */
 .v2[data-theme="yassify"] .card, .v2[data-theme="yassify"] .panel {
-  border-radius: 22px; border: 2px solid var(--rule);
-  box-shadow: 0 8px 24px var(--shadow), inset 0 0 0 1px rgba(255, 255, 255, 0.8);
+  border-radius: 22px; border: 1px solid var(--rule);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 12px 34px rgba(244, 63, 169, 0.11), 0 2px 10px rgba(212, 188, 232, 0.28);
   transition: transform .35s cubic-bezier(.3,1.6,.5,1), box-shadow .3s;
 }
 .v2[data-theme="yassify"] .card:hover, .v2[data-theme="yassify"] .panel:hover {
-  transform: translateY(-3px); box-shadow: 0 14px 34px rgba(255, 45, 149, 0.26), inset 0 0 0 1px #fff;
+  transform: translateY(-3px); box-shadow: 0 16px 40px rgba(244, 63, 169, 0.18), 0 2px 10px rgba(212, 188, 232, 0.32);
 }
 
 /* Buttons: pill-shaped and squishy */
@@ -84,16 +86,25 @@
 }
 .v2[data-theme="yassify"] .btn:hover, .v2[data-theme="yassify"] .seg button:hover { transform: scale(1.06); }
 .v2[data-theme="yassify"] .btn:active, .v2[data-theme="yassify"] .seg button:active, .v2[data-theme="yassify"] .v2-nav button:active { transform: scale(0.9); }
-.v2[data-theme="yassify"] .btn-primary { background: linear-gradient(90deg, #ff2d95, #ff8fc8, #ff2d95); background-size: 200% 100%;
+.v2[data-theme="yassify"] .btn-primary { background: linear-gradient(90deg, #ff2fa0, #ff85cb, #ff2fa0); background-size: 200% 100%;
   animation: yas-sheen 3s linear infinite; border: 0; }
-.v2[data-theme="yassify"] .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.v2[data-theme="yassify"] .seg { background: var(--panel-raised); border-color: var(--rule); }
+.v2[data-theme="yassify"] .seg button[aria-pressed="true"] { background: #fff; color: var(--accent); font-weight: 700; box-shadow: 0 2px 8px rgba(255, 47, 160, 0.16); }
+
+/* Chart hover box: dark plum, so it stands out against the pink */
+.v2[data-theme="yassify"] .chart-tip {
+  --panel: #231929; --rule-strong: #3c2d45; --text-1: #ffffff; --text-3: rgba(255, 255, 255, 0.72);
+  --up: #34d399; --down: #ff7a9c;
+  border-radius: 14px !important; box-shadow: 0 12px 28px rgba(35, 25, 41, 0.28), 0 0 0 1px rgba(255, 112, 200, 0.25) !important;
+}
+.v2[data-theme="yassify"] .chart-tip > div:first-child { color: #ff9ce0 !important; font-weight: 700; }
 
 /* The big total: glitter shimmer */
 .v2[data-theme="yassify"] .yas-hero-value {
-  background: linear-gradient(100deg, #ff2d95 0%, #ff8fc8 25%, #fff 35%, #ff8fc8 45%, #ff2d95 60%, #c13584 100%);
-  background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
-  animation: yas-sheen 3.5s linear infinite; font-weight: 700 !important;
-  filter: drop-shadow(0 3px 0 rgba(255, 45, 149, 0.15));
+  font-family: "Playfair Display", Georgia, serif !important; font-style: italic; letter-spacing: -0.03em !important;
+  background: linear-gradient(110deg, #1a0d1f 15%, #ff2fa0 38%, #ff9ce0 50%, #8b3dff 62%, #1a0d1f 85%);
+  background-size: 240% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: yas-sheen 4.5s linear infinite; font-weight: 700 !important;
 }
 .v2[data-theme="yassify"] .yas-hero-value span { color: inherit !important; -webkit-text-fill-color: transparent; }
 .v2.privacy[data-theme="yassify"] .yas-hero-value { filter: blur(9px); }
@@ -111,7 +122,7 @@
 
 /* Toasts: hot pink pills */
 .v2[data-theme="yassify"] .toast-enter > div, .v2[data-theme="yassify"] .toast-exit > div {
-  background: linear-gradient(90deg, #ff2d95, #ff6fb5) !important; color: #fff !important; border-radius: 999px !important;
+  background: linear-gradient(90deg, #ff2fa0, #ff6fb5) !important; color: #fff !important; border-radius: 999px !important;
   box-shadow: 0 10px 30px rgba(255, 45, 149, 0.45) !important; font-weight: 600;
 }
 
@@ -124,23 +135,23 @@
 
 /* The yassify switch in the header */
 .v2 .yas-btn { position: relative; }
-.v2[data-theme="yassify"] .yas-btn { color: #fff; background: linear-gradient(135deg, #ff2d95, #ff8fc8); animation: yas-sheen 2s linear infinite; background-size: 200% 100%; }
+.v2[data-theme="yassify"] .yas-btn { color: #fff; background: linear-gradient(135deg, #ff2fa0, #ff8fc8); animation: yas-sheen 2s linear infinite; background-size: 200% 100%; }
 
 /* Effects layer (Yassify.jsx) */
 .yas-layer { position: fixed; inset: 0; pointer-events: none; z-index: 80; overflow: hidden; }
 .yas-pop {
   position: fixed; z-index: 85; pointer-events: none; transform: translate(-50%, -100%);
-  background: linear-gradient(90deg, #ff2d95, #ff6fb5); color: #fff; font-family: "Quicksand", sans-serif; font-weight: 700;
+  background: linear-gradient(90deg, #ff2fa0, #ff6fb5); color: #fff; font-family: "Nunito Sans", sans-serif; font-weight: 700;
   font-size: 14px; padding: 8px 16px; border-radius: 999px; white-space: nowrap; box-shadow: 0 10px 30px rgba(255, 45, 149, 0.45);
   animation: yas-pop 2.6s cubic-bezier(.2,1.4,.4,1) forwards;
 }
 .yas-pop::after { content: ""; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: #ff6fb5; }
 .yas-banner {
   position: fixed; left: 50%; top: 42%; z-index: 90; pointer-events: none; transform: translate(-50%, -50%);
-  font-family: "Pacifico", cursive; font-size: clamp(40px, 8vw, 96px); color: #ff2d95; white-space: nowrap;
+  font-family: "Playfair Display", Georgia, serif; font-style: italic; font-weight: 700; font-size: clamp(40px, 8vw, 96px); color: #ff2fa0; white-space: nowrap;
   text-shadow: 0 0 0 #fff, 4px 4px 0 #fff, 8px 8px 0 #ffb3da; animation: yas-banner 2.4s cubic-bezier(.2,1.4,.4,1) forwards;
 }
-.yas-flash { position: fixed; inset: 0; z-index: 88; pointer-events: none; background: radial-gradient(circle, #fff 0%, #ff8fc8 60%, #ff2d95 100%);
+.yas-flash { position: fixed; inset: 0; z-index: 88; pointer-events: none; background: radial-gradient(circle, #fff 0%, #ff8fc8 60%, #ff2fa0 100%);
   animation: yas-flash .9s ease-out forwards; }
 
 @keyframes yas-sheen { from { background-position: 0% 50% } to { background-position: 250% 50% } }

@@ -75,7 +75,7 @@ function ChartTip({ active, payload, mode, range, hidden, start }) {
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
   return (
-    <div style={{ background: "var(--panel)", border: "1px solid var(--rule-strong)", borderRadius: 8, padding: "10px 12px",
+    <div className="chart-tip" style={{ background: "var(--panel)", border: "1px solid var(--rule-strong)", borderRadius: 8, padding: "10px 12px",
       boxShadow: "0 8px 24px var(--shadow)", fontSize: 12.5, minWidth: 180 }}>
       <div style={{ color: "var(--text-3)", marginBottom: 6 }}>{fmtWhen(p.t, range)}</div>
       {mode === "value" ? (
