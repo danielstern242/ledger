@@ -5,17 +5,23 @@
 //   <out>/report-<end>.html   full report with dropdowns and SVG charts (no JS)
 //   <out>/summary.json        the numbers, plus movers' headlines for notes
 //
+// Reads the installed app's data (~/Library/Application Support/Ledger/data) when
+// it exists, else this repo's data/ folder. LEDGER_DATA_DIR overrides both. The app
+// syncs banks itself while it's open; the report says when that last happened.
+//
 // Usage: node scripts/weekly-report.mjs [--end YYYY-MM-DD] [--out DIR] [--sync]
 //   --end   last day of the week (default: yesterday). The week is the 7 days
 //           ending then, so a Sunday-morning run covers Sunday to Saturday.
-//   --out   output folder (default: <data>/reports)
-//   --sync  ask a running Ledger server (http://127.0.0.1:3001) to sync banks first
+//   --out   output folder (default: data/reports in this repo)
+//   --sync  ask a dev server (http://127.0.0.1:3001) to sync first; skipped when
+//           reading the installed app's data, which the app keeps synced
 // Optional <out>/notes.json: { "TICKER": "Why it moved, one or two sentences." }
 // is shown next to that mover.
 //
 // Data stays local; only ticker symbols are sent to Yahoo Finance for prices and news.
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import YahooFinance from "yahoo-finance2";
@@ -23,10 +29,12 @@ import { analyze, investedOf } from "../src/lib/expenses/engine.js";
 import { spendByCategory, spendOf, generalOf, recurringCharges, typical, addDays, parseDay, isoDate } from "../src/lib/expenses/stats.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const DATA = process.env.LEDGER_DATA_DIR || path.join(ROOT, "data");
+const APP_DATA = path.join(os.homedir(), "Library", "Application Support", "Ledger", "data");
+const DATA = process.env.LEDGER_DATA_DIR || (fs.existsSync(path.join(APP_DATA, "expenses", "transactions.json")) ? APP_DATA : path.join(ROOT, "data"));
+const REPORTS = path.join(ROOT, "data", "reports"); // reports stay in the repo folder, never in the app's data
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : null; };
 const END = arg("end") || addDays(isoDate(new Date()), -1);
-const OUT = arg("out") || path.join(DATA, "reports");
+const OUT = arg("out") || REPORTS;
 const WEEKS = 13; // this week plus 12 before it
 const read = (f, fallback) => { try { return JSON.parse(fs.readFileSync(path.join(DATA, f), "utf8")); } catch { return fallback; } };
 
@@ -42,6 +50,7 @@ const tone = (n) => (n > 0 ? C.up : n < 0 ? C.down : C.muted);
 
 // ─── Optional: sync banks through a running Ledger ───────────────────────────
 async function trySync() {
+  if (DATA === APP_DATA) return null; // the app syncs itself, and its server only answers its own window
   try {
     const r = await fetch("http://127.0.0.1:3001/api/plaid/sync", { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(60000) });
     return r.ok ? "synced" : `sync refused (${r.status})`;
@@ -176,20 +185,25 @@ async function holdings() {
   }));
 
   // Buys and sells: compare share counts with the last weekly snapshot
-  const histDir = path.join(DATA, "reports", "history");
+  const histDir = path.join(REPORTS, "history");
   fs.mkdirSync(histDir, { recursive: true });
   const prevFile = fs.readdirSync(histDir).filter((f) => /^holdings-\d{4}-\d{2}-\d{2}\.json$/.test(f) && f.slice(9, 19) < END).sort().at(-1);
-  const key = (h) => `${h.ticker}|${h.account || ""}`;
+  // By ticker across accounts, so renaming an account or moving shares isn't a trade
+  const byTicker = (hs) => {
+    const m = new Map();
+    for (const h of hs) m.set(h.ticker, { ...h, shares: (m.get(h.ticker)?.shares || 0) + h.shares });
+    return m;
+  };
   let trades = null, since = null;
   if (prevFile) {
     since = prevFile.slice(9, 19);
-    const before = new Map(JSON.parse(fs.readFileSync(path.join(histDir, prevFile), "utf8")).map((h) => [key(h), h]));
-    const after = new Map(list.map((h) => [key(h), h]));
+    const before = byTicker(JSON.parse(fs.readFileSync(path.join(histDir, prevFile), "utf8")));
+    const after = byTicker(list);
     trades = [];
     for (const k of new Set([...before.keys(), ...after.keys()])) {
       const b = before.get(k)?.shares || 0, a = after.get(k)?.shares || 0, h = after.get(k) || before.get(k);
       if (Math.abs(a - b) < 1e-6 || isCash(h)) continue;
-      const price = rows.find((r) => key(r) === k)?.price ?? h.costBasis ?? 0;
+      const price = rows.find((r) => r.ticker === k)?.price ?? h.costBasis ?? 0;
       trades.push({ ticker: h.ticker, name: h.name, account: h.account, from: b, to: a, delta: a - b, value: (a - b) * price, kind: b === 0 ? "New position" : a === 0 ? "Sold out" : a > b ? "Bought more" : "Sold some" });
     }
     trades.sort((x, y) => Math.abs(y.value) - Math.abs(x.value));
@@ -279,10 +293,20 @@ const vsAvg = S.avg8 ? (W.total / S.avg8 - 1) * 100 : null;
 const monthName = day(S.month.key + "-01", { month: "long" });
 const monthPace = S.month.typToDate ? (S.month.total / S.month.typToDate - 1) * 100 : null;
 const topCharge = S.charges(W.rows).find((r) => r.category !== "Rent"); // rent would always win
-// Always say how fresh the bank data is; flag it when it's behind the week
-const freshness = S.stale
-  ? `Bank data only runs through ${day(S.lastData)}, so charges after that are missing.${syncStatus && syncStatus !== "synced" ? ` (Bank sync: ${syncStatus}.)` : ""}`
-  : `Bank data through ${day(S.lastData)}.`;
+// Always say how fresh the bank data is; flag it when it may be missing charges.
+// The app syncs in the background, but only saves new charges once its window loads them.
+const bank = read("plaid.json", {});
+const lastSync = (bank.items || []).map((i) => i.lastSync).filter(Boolean).sort()[0]; // the bank furthest behind
+const waiting = (bank.queue || []).filter((q) => q.type === "transactions").reduce((n, q) => n + (q.added?.length || 0), 0);
+const syncError = (bank.items || []).some((i) => i.error);
+const behind = lastSync ? isoDate(new Date(lastSync)) <= END : S.stale; // synced after the week ended = complete, even if the last day had no charges
+const stale = behind || waiting > 0 || syncError;
+const freshness = [
+  behind ? `Bank data only runs through ${day(S.lastData)}, so charges after that are missing.` : `Bank data through ${day(S.lastData)}.`,
+  waiting > 0 && `${waiting} new charge${waiting === 1 ? " is" : "s are"} waiting to load: open Ledger to add them.`,
+  syncError && "A bank connection needs attention in Ledger.",
+  behind && syncStatus && syncStatus !== "synced" && `(Bank sync: ${syncStatus}.)`,
+].filter(Boolean).join(" ");
 // Write every non-ASCII character as an HTML entity so any viewer shows it right
 const ascii = (h) => h.replace(/[^\x00-\x7F]/gu, (c) => `&#${c.codePointAt(0)};`);
 const why = (m) => notes[m.ticker] || (m.news?.[0] ? `In the news: ${m.news[0].title}` : "No company news found this week.");
@@ -310,7 +334,7 @@ const eTile = (t) => `<td width="50%" valign="top" style="padding:6px"><div styl
 const email = ascii(`<div style="${F};color:${C.text};background:${C.paper};max-width:600px;margin:0 auto;padding:20px 14px">
 <div style="${F};font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:${C.muted}">The weekly ledger · ${label}</div>
 <div style="${SERIF};font-size:30px;font-style:italic;line-height:1.15;margin:4px 0 8px">This week's recap</div>
-<div style="${F};font-size:13px;${S.stale ? "background:#fbf3df;color:#6b4b06;padding:8px 12px;border-radius:8px" : `color:${C.muted}`};margin-bottom:8px">${freshness}</div>
+<div style="${F};font-size:13px;${stale ? "background:#fbf3df;color:#6b4b06;padding:8px 12px;border-radius:8px" : `color:${C.muted}`};margin-bottom:8px">${freshness}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>${eTile(tiles[0])}${eTile(tiles[1])}</tr><tr>${eTile(tiles[2])}${eTile(tiles[3])}</tr></table>
 </div>`);
 
@@ -355,7 +379,7 @@ const nwChart = nwPoints.length >= 2 ? svgBars(nwPoints.map((p, i) => ({ v: p.v,
 
 const report = ascii(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>This week's recap · ${label}</title>
 <style>${REPORT_CSS}</style></head><body><main>
-<header><div class="eyebrow">The weekly ledger · ${label}, ${W.end.slice(0, 4)}</div><h1>This week's recap</h1><p class="fresh${S.stale ? " stale" : ""}">${freshness}</p></header>
+<header><div class="eyebrow">The weekly ledger · ${label}, ${W.end.slice(0, 4)}</div><h1>This week's recap</h1><p class="fresh${stale ? " stale" : ""}">${freshness}</p></header>
 <section class="tiles">${tiles.map((t) => `<div class="tile"><div class="k">${t.k}</div><div class="v">${t.v}</div><div class="s" style="color:${t.col || C.muted}">${t.sub}</div>${t.sub2 ? `<div class="s">${t.sub2}</div>` : ""}</div>`).join("")}</section>
 <section class="card"><ul class="hl">${highlights.map((x) => `<li>${x}</li>`).join("")}</ul></section>
 
@@ -398,7 +422,7 @@ fs.writeFileSync(path.join(OUT, reportName), report);
 fs.writeFileSync(path.join(OUT, "summary.json"), JSON.stringify({
   end: END, start: W.start, label, reportFile: path.join(OUT, reportName), emailFile: path.join(OUT, "email.html"),
   subject: `This week's recap · ${label}: portfolio ${pct(H.ret)}, spent ${usd(W.total)}`,
-  dataThrough: S.lastData, stale: S.stale, sync: syncStatus, missingPrices: H.missing,
+  dataThrough: S.lastData, stale, lastSync: lastSync || null, chargesWaiting: waiting, sync: syncStatus, missingPrices: H.missing,
   portfolio: { total: H.total, change: H.change, ret: H.ret },
   spending: { week: W.total, lastWeek: S.prev.total, avg8: S.avg8, monthToDate: S.month.total },
   movers: H.movers.map((m) => ({ ticker: m.ticker, name: m.name, ret: +m.ret.toFixed(2), change: Math.round(m.change), headlines: (m.news || []).map((n) => `${n.title} (${n.publisher})`) })),
