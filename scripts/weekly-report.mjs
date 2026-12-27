@@ -9,10 +9,12 @@
 // it exists, else this repo's data/ folder. LEDGER_DATA_DIR overrides both. The app
 // syncs banks itself while it's open; the report says when that last happened.
 //
-// Usage: node scripts/weekly-report.mjs [--end YYYY-MM-DD] [--out DIR] [--sync]
+// Usage: node scripts/weekly-report.mjs [--end YYYY-MM-DD] [--out DIR] [--history DIR] [--sync]
 //   --end   last day of the week (default: yesterday). The week is the 7 days
 //           ending then, so a Sunday-morning run covers Sunday to Saturday.
 //   --out   output folder (default: data/reports in this repo)
+//   --history  folder of holdings-<date>.json share counts, for buys and sells
+//           (default: data/reports/history)
 //   --sync  ask a dev server (http://127.0.0.1:3001) to sync first; skipped when
 //           reading the installed app's data, which the app keeps synced
 // Optional <out>/notes.json: { "TICKER": "Why it moved, one or two sentences." }
@@ -185,9 +187,10 @@ async function holdings() {
   }));
 
   // Buys and sells: compare share counts with the last weekly snapshot
-  const histDir = path.join(REPORTS, "history");
+  const histDir = arg("history") || path.join(REPORTS, "history");
   fs.mkdirSync(histDir, { recursive: true });
-  const prevFile = fs.readdirSync(histDir).filter((f) => /^holdings-\d{4}-\d{2}-\d{2}\.json$/.test(f) && f.slice(9, 19) < END).sort().at(-1);
+  const saved = fs.readdirSync(histDir).filter((f) => /^holdings-\d{4}-\d{2}-\d{2}\.json$/.test(f) && f.slice(9, 19) < END).sort();
+  const prevFile = saved.filter((f) => f.slice(9, 19) <= start).at(-1) || saved[0]; // from before the week began, if there is one
   // By ticker across accounts, so renaming an account or moving shares isn't a trade
   const byTicker = (hs) => {
     const m = new Map();
@@ -295,7 +298,7 @@ const monthPace = S.month.typToDate ? (S.month.total / S.month.typToDate - 1) * 
 const topCharge = S.charges(W.rows).find((r) => r.category !== "Rent"); // rent would always win
 // Always say how fresh the bank data is; flag it when it may be missing charges.
 // The app syncs in the background, but only saves new charges once its window loads them.
-const bank = read("plaid.json", {});
+const bank = read("bank-status.json", null) || read("plaid.json", {}); // the cloud copy has only the status, not the bank keys
 const lastSync = (bank.items || []).map((i) => i.lastSync).filter(Boolean).sort()[0]; // the bank furthest behind
 const waiting = (bank.queue || []).filter((q) => q.type === "transactions").reduce((n, q) => n + (q.added?.length || 0), 0);
 const syncError = (bank.items || []).some((i) => i.error);
